@@ -229,7 +229,7 @@ Each iteration produces a **shippable increment** — the binary does something 
 
 ### Issues
 
-- [ ] **B-050** — Define `Theme` trait
+- [x] **B-050** — Define `Theme` trait ✓ 2026-05-09
   ```rust
   trait Theme {
       fn name(&self) -> &str;
@@ -242,23 +242,23 @@ Each iteration produces a **shippable increment** — the binary does something 
   - `Scene` = grid of `Cell { char, color, layer }`
   - `Animation` trait for pluggable effects
 
-- [ ] **B-051** — Refactor bonsai into `BonsaiTheme` implementing `Theme`
+- [x] **B-051** — Refactor bonsai into `BonsaiTheme` implementing `Theme` ✓ 2026-05-09
   - Extract all bonsai-specific logic from core
   - Core becomes theme-agnostic renderer
   - Verify zero visual regression (snapshot tests)
 
-- [ ] **B-052** — Theme registry & loading
+- [x] **B-052** — Theme registry & loading ✓ 2026-05-09
   - `ThemeRegistry` maps name → Theme impl
   - Built-in themes compiled in
   - Future: dynamic loading via TOML/Lua (not now, just leave the door open)
 
-- [ ] **B-053** — Scene generator framework
+- [x] **B-053** — Scene generator framework ✓ 2026-05-09
   - Base tools: grid drawing primitives (line, rect, filled area, text)
   - Noise functions for natural variation (Perlin noise for terrain)
   - Character mapping: angle → char lookup tables
   - Reusable across themes
 
-- [ ] **B-054** — Design ECS-compatible data model
+- [x] **B-054** — Design ECS-compatible data model ✓ 2026-05-09
   - Current `Scene` grid maps cleanly to future ECS:
     - Entity = each visual element (leaf, branch segment, snowflake)
     - Component = Position, Char, Color, Velocity, Lifetime
@@ -349,5 +349,5 @@ Each iteration produces a **shippable increment** — the binary does something 
 | 2 — Colors | Done | Week 3-4 |
 | 3 — TUI | Done (B-035 deferred) | Week 4-5 |
 | 4 — Animations | B-040/041/042 done; B-043–046 deferred | Week 6-7 |
-| 5 — Themes | Not started | Week 8-9 |
+| 5 — Themes | Done | Week 8-9 |
 | 6 — Polish | Not started | Week 10-11 |

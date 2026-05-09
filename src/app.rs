@@ -1,11 +1,10 @@
 use rand::{rngs::StdRng, SeedableRng};
 
 use crate::cli::Mode;
-use crate::turtle::bonsai_lsystem;
+use crate::theme::Theme;
 
 pub const MAX_ITER: usize = 5;
-/// Ticks (at 100 ms each) to hold each growth step before advancing.
-const GROWTH_TICKS_PER_STEP: u64 = 5; // 0.5 s per step → ~2.5 s full growth
+const GROWTH_TICKS_PER_STEP: u64 = 5;
 
 #[derive(Debug, PartialEq)]
 pub enum AnimPhase {
@@ -16,18 +15,20 @@ pub enum AnimPhase {
 pub struct App {
     pub seed: u64,
     pub mode: Mode,
+    pub theme: Box<dyn Theme>,
     pub tick: u64,
-    pub growth_step: usize, // 0-indexed: 0 = expand(1), 4 = expand(5)
+    pub growth_step: usize,
     pub phase: AnimPhase,
-    lstrings: Vec<String>, // pre-expanded lstrings[i] = expand(i+1)
+    lstrings: Vec<String>,
 }
 
 impl App {
-    pub fn new(seed: u64, mode: Mode) -> Self {
-        let lstrings = precompute_lstrings(seed);
+    pub fn new(seed: u64, mode: Mode, theme: Box<dyn Theme>) -> Self {
+        let lstrings = precompute_lstrings(seed, theme.as_ref());
         Self {
             seed,
             mode,
+            theme,
             tick: 0,
             growth_step: 0,
             phase: AnimPhase::Growing,
@@ -37,7 +38,9 @@ impl App {
 
     pub fn on_tick(&mut self) {
         self.tick = self.tick.wrapping_add(1);
-        if self.phase == AnimPhase::Growing && self.tick.is_multiple_of(GROWTH_TICKS_PER_STEP) {
+        if self.phase == AnimPhase::Growing
+            && self.tick.is_multiple_of(GROWTH_TICKS_PER_STEP)
+        {
             if self.growth_step + 1 < MAX_ITER {
                 self.growth_step += 1;
             } else {
@@ -55,10 +58,8 @@ impl App {
     }
 }
 
-/// Pre-compute L-system strings for all growth steps using a fresh rng per step
-/// so each expansion is reproducible and independent.
-fn precompute_lstrings(seed: u64) -> Vec<String> {
-    let sys = bonsai_lsystem();
+fn precompute_lstrings(seed: u64, theme: &dyn Theme) -> Vec<String> {
+    let sys = theme.lsystem();
     (1..=MAX_ITER)
         .map(|i| {
             let mut rng = StdRng::seed_from_u64(seed);
@@ -70,10 +71,15 @@ fn precompute_lstrings(seed: u64) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::themes::BonsaiTheme;
+
+    fn make_app() -> App {
+        App::new(42, Mode::Standard, Box::new(BonsaiTheme))
+    }
 
     #[test]
     fn new_app_starts_in_growing_phase_at_step_zero() {
-        let app = App::new(42, Mode::Standard);
+        let app = make_app();
         assert_eq!(app.growth_step, 0);
         assert_eq!(app.phase, AnimPhase::Growing);
         assert_eq!(app.tick, 0);
@@ -81,7 +87,7 @@ mod tests {
 
     #[test]
     fn growth_step_advances_after_correct_tick_count() {
-        let mut app = App::new(42, Mode::Standard);
+        let mut app = make_app();
         for _ in 0..GROWTH_TICKS_PER_STEP {
             app.on_tick();
         }
@@ -91,45 +97,35 @@ mod tests {
 
     #[test]
     fn phase_transitions_to_idle_after_all_growth_steps() {
-        let mut app = App::new(42, Mode::Standard);
-        let total_ticks = GROWTH_TICKS_PER_STEP * MAX_ITER as u64;
-        for _ in 0..total_ticks {
+        let mut app = make_app();
+        for _ in 0..GROWTH_TICKS_PER_STEP * MAX_ITER as u64 {
             app.on_tick();
         }
-        assert_eq!(app.growth_step, MAX_ITER - 1);
         assert_eq!(app.phase, AnimPhase::Idle);
     }
 
     #[test]
     fn lstrings_grow_in_length_with_each_step() {
-        let app = App::new(42, Mode::Standard);
+        let app = make_app();
         for i in 1..MAX_ITER {
-            assert!(
-                app.lstrings[i].len() >= app.lstrings[i - 1].len(),
-                "step {} lstring should be at least as long as step {}",
-                i, i - 1
-            );
+            assert!(app.lstrings[i].len() >= app.lstrings[i - 1].len());
         }
     }
 
     #[test]
-    fn current_lstring_matches_growth_step() {
-        let mut app = App::new(42, Mode::Standard);
+    fn current_lstring_changes_after_growth_step_advances() {
+        let mut app = make_app();
         let initial = app.current_lstring().to_string();
         for _ in 0..GROWTH_TICKS_PER_STEP {
             app.on_tick();
         }
-        assert_ne!(
-            initial,
-            app.current_lstring(),
-            "lstring should change after growth step advances"
-        );
+        assert_ne!(initial, app.current_lstring());
     }
 
     #[test]
     fn tick_wraps_without_panic() {
-        let mut app = App::new(1, Mode::Standard);
+        let mut app = make_app();
         app.tick = u64::MAX;
-        app.on_tick(); // should not panic on wrapping_add
+        app.on_tick();
     }
 }

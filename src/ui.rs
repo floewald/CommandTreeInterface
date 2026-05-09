@@ -1,4 +1,3 @@
-use rand::{rngs::StdRng, SeedableRng};
 use ratatui::{
     layout::{Constraint, Layout},
     style::{Color, Style},
@@ -8,15 +7,19 @@ use ratatui::{
 };
 
 use crate::app::App;
-use crate::color::Palette;
-use crate::tree::{
-    branch_char_from_neighbors, compute_leaf_overlay, day_and_month_today, nature_fact_today,
-    palette_for_mode, LEAF_CHARS,
-};
-use crate::turtle::{interpret, CellKind, Grid, TurtleConfig};
+use crate::theme::Layer;
+use crate::tree::{day_and_month_today, nature_fact_today};
+use crate::turtle::interpret;
 
 const POT_HEIGHT: usize = 4;
 const GROUND_HEIGHT: usize = 2;
+
+const POT_ART: [&str; 4] = [
+    "\\________.-./|||.________/",
+    " \\          ~           /",
+    "  \\____________________/",
+    "   ─────────────────",
+];
 
 pub fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
@@ -26,7 +29,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         area,
     );
 
-    let info_height = 3u16; // top border (with date) + fact line + bottom border
+    let info_height = 3u16;
     let tree_area_height = area.height.saturating_sub(info_height);
 
     let chunks = Layout::vertical([
@@ -41,29 +44,18 @@ pub fn draw(frame: &mut Frame, app: &App) {
 }
 
 fn build_tree_text(app: &App, width: u16, height: u16) -> Text<'static> {
-    let palette = palette_for_mode(&app.mode);
-
-    // Reserve rows so the pot and ground fit within the widget area.
     let reserved = POT_HEIGHT + GROUND_HEIGHT;
     let tree_h = (height as usize).saturating_sub(reserved).max(6);
     let tree_w = (width as usize).min(120);
-    let step_len = (tree_h as f64 * 0.85) / 15.0;
 
-    let cfg = TurtleConfig {
-        step_len: step_len.max(1.0),
-        angle_deg: 25.0,
-    };
+    let cfg = app.theme.turtle_config(tree_h);
     let grid = interpret(app.current_lstring(), tree_w, tree_h, &cfg);
-
-    // Scatter positions are fixed by seed (stable structure).
-    // Only the char selection jitters in idle phase (leaf rustle).
-    let mut scatter_rng = StdRng::seed_from_u64(app.seed);
-    let overlay = compute_leaf_overlay(&grid, &mut scatter_rng);
+    let scene = app.theme.render_grid(&grid, app.seed, &app.mode);
 
     let h_offset = (width as usize).saturating_sub(tree_w) / 2;
 
     let mut lines: Vec<Line<'static>> = Vec::new();
-    lines.extend(tree_grid_lines(&grid, &overlay, &palette, h_offset, app));
+    lines.extend(scene_to_lines(&scene, h_offset, app));
     lines.extend(pot_lines(width as usize));
     lines.extend(ground_lines(width as usize));
 
@@ -71,78 +63,45 @@ fn build_tree_text(app: &App, width: u16, height: u16) -> Text<'static> {
 }
 
 #[allow(clippy::needless_range_loop)]
-fn tree_grid_lines(
-    grid: &Grid,
-    overlay: &[Vec<Option<usize>>],
-    palette: &Palette,
+fn scene_to_lines(
+    scene: &crate::theme::Scene,
     h_offset: usize,
     app: &App,
 ) -> Vec<Line<'static>> {
-    let mut lines = Vec::with_capacity(grid.height);
-    for row in 0..grid.height {
+    let leaf_chars = app.theme.leaf_chars();
+    let mut lines = Vec::with_capacity(scene.height);
+
+    for row in 0..scene.height {
         let mut spans: Vec<Span<'static>> = Vec::new();
         if h_offset > 0 {
             spans.push(Span::raw(" ".repeat(h_offset)));
         }
-        for col in 0..grid.width {
-            spans.push(cell_span(grid, overlay, palette, row, col, app));
+        for col in 0..scene.width {
+            let span = match &scene.cells[row][col] {
+                None => Span::raw(" "),
+                Some(cell) => {
+                    let ch = if cell.layer == Layer::Leaf && app.is_idle() {
+                        // Rustle: drift char index slowly via tick + position offset.
+                        let jitter = (app.tick / 20)
+                            .wrapping_add(row as u64 * 7)
+                            .wrapping_add(col as u64 * 13) as usize;
+                        leaf_chars
+                            [(cell.variant_idx.wrapping_add(jitter)) % leaf_chars.len()]
+                    } else {
+                        cell.ch
+                    };
+                    let (r, g, b) = cell.fg;
+                    Span::styled(ch.to_string(), Style::default().fg(Color::Rgb(r, g, b)))
+                }
+            };
+            spans.push(span);
         }
         lines.push(Line::from(spans));
     }
     lines
 }
 
-fn cell_span(
-    grid: &Grid,
-    overlay: &[Vec<Option<usize>>],
-    palette: &Palette,
-    row: usize,
-    col: usize,
-    app: &App,
-) -> Span<'static> {
-    if let Some(idx) = overlay[row][col] {
-        // Leaf rustle: in Idle phase, slowly drift the char index using tick + position.
-        // Dividing tick by 4 slows the shimmer to ~2.5 changes/sec at 100 ms ticks.
-        let jitter = if app.is_idle() {
-            (app.tick / 20)
-                .wrapping_add(row as u64 * 7)
-                .wrapping_add(col as u64 * 13) as usize
-        } else {
-            0
-        };
-        let ch = LEAF_CHARS[idx.wrapping_add(jitter) % LEAF_CHARS.len()];
-        let (r, g, b) = palette.leaf_color((row + col) % palette.leaves.len());
-        Span::styled(ch.to_string(), Style::default().fg(Color::Rgb(r, g, b)))
-    } else {
-        match grid.cells[row][col] {
-            Some(CellKind::Trunk) => {
-                let ch = branch_char_from_neighbors(grid, row, col);
-                let (r, g, b) = palette.trunk_color(row % palette.trunk.len());
-                Span::styled(ch.to_string(), Style::default().fg(Color::Rgb(r, g, b)))
-            }
-            Some(CellKind::Branch) => {
-                let ch = branch_char_from_neighbors(grid, row, col);
-                let shade = (row % 2) + 1;
-                let (r, g, b) = palette.trunk_color(shade % palette.trunk.len());
-                Span::styled(ch.to_string(), Style::default().fg(Color::Rgb(r, g, b)))
-            }
-            Some(CellKind::Leaf) => {
-                let ch = LEAF_CHARS[row % LEAF_CHARS.len()];
-                let (r, g, b) = palette.leaf_color(row % palette.leaves.len());
-                Span::styled(ch.to_string(), Style::default().fg(Color::Rgb(r, g, b)))
-            }
-            None => Span::raw(" "),
-        }
-    }
-}
-
 fn pot_lines(width: usize) -> Vec<Line<'static>> {
-    const POT_ART: [&str; 4] = [
-        "\\________.-./|||.________/",
-        " \\          ~           /",
-        "  \\____________________/",
-        "   ─────────────────",
-    ];
     let pot_max = POT_ART[0].chars().count();
     let pad = " ".repeat(width.saturating_sub(pot_max) / 2);
     let style = Style::default().fg(Color::Rgb(120, 120, 120));
@@ -176,7 +135,6 @@ fn ground_lines(width: usize) -> Vec<Line<'static>> {
 fn build_info_panel<'a>() -> Paragraph<'a> {
     let (day, month) = day_and_month_today();
     let fact = nature_fact_today();
-    // Date lives in the border title; content area shows only the fact.
     let title = format!(" {:02}/{:02} TODAY IN NATURE ", day, month);
 
     Paragraph::new(Text::from(Line::from(Span::styled(

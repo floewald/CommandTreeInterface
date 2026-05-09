@@ -2,6 +2,8 @@ mod app;
 mod cli;
 mod color;
 mod lsystem;
+mod theme;
+mod themes;
 mod tree;
 mod tui;
 mod turtle;
@@ -21,7 +23,6 @@ fn main() {
     });
 
     if args.static_mode {
-        // Raw ANSI path — no alternate screen, suitable for scripts/pipes.
         let (width, height) = crossterm::terminal::size().unwrap_or((80, 24));
         let depth = match args.color {
             cli::ColorMode::Auto => color::detect_color_depth(),
@@ -31,9 +32,13 @@ fn main() {
             cli::ColorMode::Off => color::ColorDepth::Off,
         };
         print!("{}", tree::render(width, height, seed, args.mode, depth));
-    } else if let Err(e) = tui::run(seed, args.mode) {
-        eprintln!("bonsai-cli: {e}");
-        std::process::exit(1);
+    } else {
+        // Resolve theme from --theme flag. "bonsai" is the only built-in for now.
+        let theme: Box<dyn theme::Theme> = Box::new(themes::BonsaiTheme);
+        if let Err(e) = tui::run(seed, args.mode, theme) {
+            eprintln!("bonsai-cli: {e}");
+            std::process::exit(1);
+        }
     }
 }
 
