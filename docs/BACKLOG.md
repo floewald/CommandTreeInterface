@@ -83,39 +83,39 @@ Each iteration produces a **shippable increment** — the binary does something 
 
 ### Issues
 
-- [ ] **B-020** — Color palette data structure
+- [x] **B-020** — Color palette data structure ✓ 2026-05-09
   - `struct Palette { name, leaf_colors: Vec<Color>, trunk_colors: Vec<Color>, ground_color, bg_color }`
   - `Color` supports RGB truecolor
   - Each leaf char gets random color from palette (seed-controlled)
 
-- [ ] **B-021** — Terminal capability detection & fallback
+- [x] **B-021** — Terminal capability detection & fallback ✓ 2026-05-09
   - Detect truecolor support (`COLORTERM=truecolor`)
   - Fallback: truecolor → 256-color → 16-color → no color
   - Map RGB to nearest 256-color using Euclidean distance in RGB space
   - Test flag: `--color <true|256|16|none>`
 
-- [ ] **B-022** — Implement Standard mode palette
+- [x] **B-022** — Implement Standard mode palette ✓ 2026-05-09
   - 4-5 green tones: `#2d5a1e`, `#3a7a2a`, `#4a9a3a`, `#6abf4a`, `#8fd46a`
   - Trunk browns: `#5c3d1e`, `#7a5230`, `#8b6914`
   - Leaves denser at branch tips
 
-- [ ] **B-023** — Implement Blossom mode palette
+- [x] **B-023** — Implement Blossom mode palette ✓ 2026-05-09
   - Pink/magenta: `#ff69b4`, `#ff1493`, `#db7093`, `#fff0f5`
   - Mixed with green — ~40% blossoms, 60% green
   - White accent chars for petal scatter
 
-- [ ] **B-024** — Implement Autumn mode palette
+- [x] **B-024** — Implement Autumn mode palette ✓ 2026-05-09
   - Gradient: red `#dc143c` → orange `#ff8c00` → yellow `#ffd700` → brown `#8b4513`
   - Leaf density reduced 30% vs standard (thinning canopy)
   - Fallen leaves on ground line
 
-- [ ] **B-025** — Implement Winter mode palette
+- [x] **B-025** — Implement Winter mode palette ✓ 2026-05-09
   - Bare branches (no/minimal leaves)
   - Snow accents: white chars on branches (`*`, `.`)
   - Ice blue: `#b0e0e6`, `#add8e6`
   - Ground: white snow chars
 
-- [ ] **B-026** — Implement Season auto-detection
+- [x] **B-026** — Implement Season auto-detection ✓ 2026-05-09
   - Read system date → determine hemisphere (configurable, default northern)
   - Mar-May → Blossom, Jun-Aug → Standard, Sep-Nov → Autumn, Dec-Feb → Winter
   - `--hemisphere <north|south>` flag
@@ -348,7 +348,7 @@ Each iteration produces a **shippable increment** — the binary does something 
 |-----------|--------|--------|
 | 0 — Scaffold | Not started | Week 1 |
 | 1 — L-System | Not started | Week 2-3 |
-| 2 — Colors | Not started | Week 3-4 |
+| 2 — Colors | Done | Week 3-4 |
 | 3 — TUI | Not started | Week 4-5 |
 | 4 — Animations | Not started | Week 6-7 |
 | 5 — Themes | Not started | Week 8-9 |

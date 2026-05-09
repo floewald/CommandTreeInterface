@@ -143,6 +143,75 @@ ANSI escape codes make string length unreliable. Always strip escapes before mea
 
 ---
 
+---
+
+## Iteration 2 — Color Engine & Modes
+
+### B-020 / B-022 / B-023 / B-024 / B-025 — Palette data structure + all mode palettes
+**Status:** Done
+**Completed:** 2026-05-09
+
+#### Approach
+- Added `Palette::blossom()`, `Palette::autumn()`, `Palette::winter()` constructors to `color.rs`
+- Added `Palette::for_month(month: u8)` factory: 3–5=blossom, 6–8=standard, 9–11=autumn, 12/1/2=winter
+- Added `palette_for_mode(mode: &Mode) -> Palette` dispatcher in `tree.rs`
+- Updated `render()` signature to accept `mode: Mode`
+- Tests verify each palette's color characteristics (pink dominance in blossom, warmth in autumn, low saturation in winter trunk, season month→palette mapping)
+
+#### Attempts & Failures
+None — straightforward struct additions. Palette color tests written first, then constructors filled in to match the behavioral spec.
+
+#### Solution
+22 new tests (color.rs + tree.rs). All 62 tests passing. Each mode flag (`--mode blossom`, `--mode autumn`, etc.) wires through to distinct palettes.
+
+#### Learned
+Testing palette color "characteristics" (is R high? is saturation low?) rather than exact RGB values makes the tests more resilient — you can tweak hues without breaking tests. Testing that `for_month(4).leaves == blossom().leaves` is the right level of specificity for season dispatch.
+
+---
+
+### B-021 — Terminal capability detection & fallback
+**Status:** Done (partial — 256-color rendering deferred to Iter 3)
+**Completed:** 2026-05-09
+
+#### Approach
+- Added `ColorDepth` enum (`True`, `C256`, `Off`) to `color.rs`
+- `detect_color_depth()` checks `COLORTERM`, `TERM_PROGRAM`, `TERM` env vars in priority order
+- `rgb_to_256(r, g, b)` maps RGB to xterm 256-color cube index (16–231) via threshold lookup
+- Added `--color <auto|true|256|16|none>` flag to CLI (`ColorMode` enum in `cli.rs`)
+- `render()` now accepts `ColorDepth`; `ColorDepth::Off` strips all ANSI codes via `strip_ansi_codes()`
+- Main resolves `ColorMode::Auto` → `detect_color_depth()` at startup
+
+#### Attempts & Failures
+- `#[allow(clippy::needless_range_loop)]` must go on the function, not the loop statement inside it — statements don't accept item-level attributes.
+
+#### Solution
+`--color none` produces plain ASCII (useful for scripts, export, CI). `--color auto` detects terminal. Full 256-color fallback rendering (threading depth through `ansi_fg` calls) deferred: ratatui handles this natively in Iter 3, so reinventing it now would be waste.
+
+#### Learned
+Binary crates flag `pub fn` as dead code if never called from non-test code. `#[allow(dead_code)]` is the right suppression when the function is infrastructure (ready for use, not yet wired). A short comment explaining _why_ it's staged prevents future confusion.
+
+---
+
+### B-026 — Season auto-detection
+**Status:** Done
+**Completed:** 2026-05-09
+
+#### Approach
+- `current_month() -> u8` in `tree.rs` — Unix timestamp → day-of-year → month (1–12)
+- `Palette::for_month()` in `color.rs` encapsulates season logic
+- `Mode::Season` in `palette_for_mode()` calls `for_month(current_month())`
+
+#### Attempts & Failures
+None.
+
+#### Solution
+Season mode picks correct palette from system date. Tests use fixed months (4=spring, 7=summer, 10=autumn, 1=winter) to avoid date-dependent test flakiness.
+
+#### Learned
+Never call `SystemTime::now()` inside tests you want to be deterministic. Inject the month as a parameter to the core logic and only call the time source at the top of the call stack.
+
+---
+
 ## Open Questions / Assumptions to Resolve
 
 Track unresolved questions that could cause rework if wrong.

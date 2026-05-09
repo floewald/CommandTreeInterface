@@ -19,7 +19,15 @@ fn main() {
             .as_secs()
     });
 
-    print!("{}", tree::render(width, height, seed));
+    let depth = match args.color {
+        cli::ColorMode::Auto => color::detect_color_depth(),
+        cli::ColorMode::True => color::ColorDepth::True,
+        cli::ColorMode::C256 => color::ColorDepth::C256,
+        cli::ColorMode::C16 => color::ColorDepth::C256, // 256-color fallback for now
+        cli::ColorMode::Off => color::ColorDepth::Off,
+    };
+
+    print!("{}", tree::render(width, height, seed, args.mode, depth));
 }
 
 #[cfg(test)]

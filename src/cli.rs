@@ -18,6 +18,14 @@ pub struct Args {
 
     #[arg(long, value_enum, default_value_t = Theme::Bonsai)]
     pub theme: Theme,
+
+    #[arg(
+        long,
+        value_enum,
+        default_value_t = ColorMode::Auto,
+        help = "Color depth: auto|true|256|16|none"
+    )]
+    pub color: ColorMode,
 }
 
 #[derive(ValueEnum, Debug, Clone, PartialEq)]
@@ -32,6 +40,18 @@ pub enum Mode {
 #[derive(ValueEnum, Debug, Clone, PartialEq)]
 pub enum Theme {
     Bonsai,
+}
+
+#[derive(ValueEnum, Debug, Clone, PartialEq)]
+pub enum ColorMode {
+    Auto,
+    True,
+    #[value(name = "256")]
+    C256,
+    #[value(name = "16")]
+    C16,
+    #[value(name = "none")]
+    Off,
 }
 
 #[cfg(test)]
@@ -98,5 +118,29 @@ mod tests {
     fn invalid_mode_returns_error() {
         let result = Args::try_parse_from(["bonsai-cli", "--mode", "invalid-mode-xyz"]);
         assert!(result.is_err(), "invalid mode should fail to parse");
+    }
+
+    #[test]
+    fn default_color_is_auto() {
+        let args = parse(&[]);
+        assert_eq!(args.color, ColorMode::Auto);
+    }
+
+    #[test]
+    fn color_256_flag_parses() {
+        let args = parse(&["--color", "256"]);
+        assert_eq!(args.color, ColorMode::C256);
+    }
+
+    #[test]
+    fn color_none_flag_parses() {
+        let args = parse(&["--color", "none"]);
+        assert_eq!(args.color, ColorMode::Off);
+    }
+
+    #[test]
+    fn color_true_flag_parses() {
+        let args = parse(&["--color", "true"]);
+        assert_eq!(args.color, ColorMode::True);
     }
 }

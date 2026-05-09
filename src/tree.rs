@@ -2,14 +2,64 @@ use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::color::{ansi_fg, ansi_reset, Palette};
+use crate::cli::Mode;
+use crate::color::{ansi_fg, ansi_reset, ColorDepth, Palette};
 use crate::turtle::{bonsai_lsystem, interpret, CellKind, TurtleConfig};
 
 const LEAF_CHARS: &[char] = &['&', '@', '%', '#', ':', ';', '='];
 
-pub fn render(width: u16, height: u16, seed: u64) -> String {
-    let palette = Palette::standard();
-    build_scene(width, height, seed, &palette)
+pub fn render(width: u16, height: u16, seed: u64, mode: Mode, color: ColorDepth) -> String {
+    let palette = palette_for_mode(&mode);
+    let output = build_scene(width, height, seed, &palette);
+    if color == ColorDepth::Off {
+        strip_ansi_codes(&output)
+    } else {
+        output
+    }
+}
+
+fn palette_for_mode(mode: &Mode) -> Palette {
+    match mode {
+        Mode::Standard => Palette::standard(),
+        Mode::Blossom => Palette::blossom(),
+        Mode::Autumn => Palette::autumn(),
+        Mode::Winter => Palette::winter(),
+        Mode::Season => Palette::for_month(current_month()),
+    }
+}
+
+fn current_month() -> u8 {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let day_of_year = ((secs / 86400) % 365) as u32;
+    let months = [31u32, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let mut remaining = day_of_year;
+    let mut month = 1u8;
+    for m in &months {
+        if remaining < *m {
+            break;
+        }
+        remaining -= m;
+        month += 1;
+    }
+    month
+}
+
+fn strip_ansi_codes(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_escape = false;
+    for ch in s.chars() {
+        if ch == '\x1b' {
+            in_escape = true;
+        } else if in_escape && ch == 'm' {
+            in_escape = false;
+        } else if !in_escape {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 fn build_scene(width: u16, height: u16, seed: u64, palette: &Palette) -> String {
@@ -19,12 +69,11 @@ fn build_scene(width: u16, height: u16, seed: u64, palette: &Palette) -> String 
     out.push_str("\x1b[2J\x1b[H");
     out.push_str("\x1b[48;2;26;27;38m");
 
-    // reserve ~20% height for pot + info panel
+    // reserve ~25% height for pot + info panel
     let tree_height = ((height as usize) * 75 / 100).max(10);
     let tree_width = (width as usize).min(120);
 
     let sys = bonsai_lsystem();
-    // iterations=5: max path depth ~15 F moves. step_len = height/15 keeps tree in bounds.
     let iterations = 5;
     let max_path_f = iterations * 3;
     let step_len = (tree_height as f64 * 0.85) / max_path_f as f64;
@@ -68,12 +117,11 @@ fn build_scene(width: u16, height: u16, seed: u64, palette: &Palette) -> String 
     out
 }
 
+#[allow(clippy::needless_range_loop)]
 fn grid_to_lines(grid: &crate::turtle::Grid, palette: &Palette, rng: &mut StdRng) -> Vec<String> {
-    // Scatter leaf clusters: build a secondary leaf overlay grid
-    // Each Leaf cell sprays characters in a radius around it
     let mut leaf_overlay: Vec<Vec<Option<usize>>> = vec![vec![None; grid.width]; grid.height];
-
     let mut leaf_counter = 0usize;
+
     for row in 0..grid.height {
         for col in 0..grid.width {
             if grid.cells[row][col] == Some(CellKind::Leaf) {
@@ -119,7 +167,6 @@ fn grid_to_lines(grid: &crate::turtle::Grid, palette: &Palette, rng: &mut StdRng
                         line.push_str(ansi_reset());
                     }
                     Some(CellKind::Leaf) => {
-                        // bare leaf marker with no overlay — shouldn't happen often
                         let ch = LEAF_CHARS[leaf_counter % LEAF_CHARS.len()];
                         let (r, g, b) = palette.leaf_color(leaf_counter % palette.leaves.len());
                         line.push_str(&ansi_fg(r, g, b));
@@ -137,7 +184,7 @@ fn grid_to_lines(grid: &crate::turtle::Grid, palette: &Palette, rng: &mut StdRng
 }
 
 fn scatter_leaves(
-    overlay: &mut Vec<Vec<Option<usize>>>,
+    overlay: &mut [Vec<Option<usize>>],
     row: usize,
     col: usize,
     width: usize,
@@ -152,7 +199,6 @@ fn scatter_leaves(
             if dist > radius as f64 {
                 continue;
             }
-            // probability decreases with distance
             let prob = 0.85 - (dist / radius as f64) * 0.65;
             if rng.random::<f64>() < prob {
                 let nr = row as isize + dr;
@@ -280,17 +326,23 @@ static NATURE_FACTS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli::Mode;
+    use crate::color::ColorDepth;
+
+    fn render_std(seed: u64) -> String {
+        render(80, 24, seed, Mode::Standard, ColorDepth::True)
+    }
 
     #[test]
     fn render_output_contains_leaf_chars() {
-        let output = render(80, 24, 42);
+        let output = render_std(42);
         let has_leaf = ['&', '@', '%', '#'].iter().any(|c| output.contains(*c));
         assert!(has_leaf, "rendered output should contain leaf characters");
     }
 
     #[test]
     fn render_output_contains_reset_code() {
-        let output = render(80, 24, 42);
+        let output = render_std(42);
         assert!(
             output.contains("\x1b[0m"),
             "rendered output must reset colors to avoid terminal bleed"
@@ -299,7 +351,7 @@ mod tests {
 
     #[test]
     fn render_output_contains_ansi_color() {
-        let output = render(80, 24, 42);
+        let output = render_std(42);
         assert!(
             output.contains("\x1b[38;2;"),
             "rendered output should use truecolor escape codes"
@@ -319,7 +371,7 @@ mod tests {
 
     #[test]
     fn info_panel_contains_today_in_nature() {
-        let output = render(80, 24, 42);
+        let output = render_std(42);
         assert!(
             output.contains("TODAY IN NATURE"),
             "info panel header must be present"
@@ -328,15 +380,65 @@ mod tests {
 
     #[test]
     fn same_seed_produces_same_output() {
-        let a = render(80, 24, 42);
-        let b = render(80, 24, 42);
+        let a = render_std(42);
+        let b = render_std(42);
         assert_eq!(a, b, "same seed must produce identical render");
     }
 
     #[test]
     fn different_seeds_produce_different_output() {
-        let a = render(80, 24, 1);
-        let b = render(80, 24, 2);
+        let a = render_std(1);
+        let b = render_std(2);
         assert_ne!(a, b, "different seeds should produce different trees");
+    }
+
+    #[test]
+    fn blossom_mode_produces_different_output_than_standard() {
+        let standard = render(80, 24, 42, Mode::Standard, ColorDepth::True);
+        let blossom = render(80, 24, 42, Mode::Blossom, ColorDepth::True);
+        assert_ne!(standard, blossom, "blossom mode should have different colors than standard");
+    }
+
+    #[test]
+    fn autumn_mode_produces_different_output_than_standard() {
+        let standard = render(80, 24, 42, Mode::Standard, ColorDepth::True);
+        let autumn = render(80, 24, 42, Mode::Autumn, ColorDepth::True);
+        assert_ne!(standard, autumn, "autumn mode should have different colors than standard");
+    }
+
+    #[test]
+    fn winter_mode_produces_different_output_than_standard() {
+        let standard = render(80, 24, 42, Mode::Standard, ColorDepth::True);
+        let winter = render(80, 24, 42, Mode::Winter, ColorDepth::True);
+        assert_ne!(standard, winter, "winter mode should have different colors than standard");
+    }
+
+    #[test]
+    fn season_mode_renders_without_panic() {
+        // season picks palette from current date — just verify it doesn't crash
+        let output = render(80, 24, 42, Mode::Season, ColorDepth::True);
+        assert!(!output.is_empty());
+    }
+
+    #[test]
+    fn color_off_strips_ansi_codes() {
+        let output = render(80, 24, 42, Mode::Standard, ColorDepth::Off);
+        assert!(
+            !output.contains("\x1b["),
+            "ColorDepth::Off should produce plain text without escape codes"
+        );
+    }
+
+    #[test]
+    fn color_off_still_contains_tree_chars() {
+        let output = render(80, 24, 42, Mode::Standard, ColorDepth::Off);
+        let has_leaf = ['&', '@', '%', '#'].iter().any(|c| output.contains(*c));
+        assert!(has_leaf, "color-off output should still contain tree characters");
+    }
+
+    #[test]
+    fn strip_ansi_codes_removes_escape_sequences() {
+        let input = "\x1b[38;2;255;0;0mhello\x1b[0m world";
+        assert_eq!(strip_ansi_codes(input), "hello world");
     }
 }
