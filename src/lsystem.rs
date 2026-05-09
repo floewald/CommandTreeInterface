@@ -22,10 +22,10 @@ impl LSystem {
     }
 
     pub fn add_rule(&mut self, symbol: char, successor: &str, weight: f64) {
-        self.rules
-            .entry(symbol)
-            .or_default()
-            .push(WeightedRule { successor: successor.to_string(), weight });
+        self.rules.entry(symbol).or_default().push(WeightedRule {
+            successor: successor.to_string(),
+            weight,
+        });
     }
 
     pub fn expand(&self, iterations: usize, rng: &mut StdRng) -> String {
@@ -125,7 +125,10 @@ mod tests {
 
         let a = sys.expand(4, &mut rng(1));
         let b = sys.expand(4, &mut rng(2));
-        assert_ne!(a, b, "different seeds should (almost certainly) produce different trees");
+        assert_ne!(
+            a, b,
+            "different seeds should (almost certainly) produce different trees"
+        );
     }
 
     #[test]

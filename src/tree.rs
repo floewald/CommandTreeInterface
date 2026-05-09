@@ -1,34 +1,54 @@
-use crate::color::{ansi_fg, ansi_reset, Palette};
+use rand::rngs::StdRng;
+use rand::{RngExt, SeedableRng};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-pub fn render(width: u16, height: u16) -> String {
+use crate::color::{ansi_fg, ansi_reset, Palette};
+use crate::turtle::{bonsai_lsystem, interpret, CellKind, TurtleConfig};
+
+const LEAF_CHARS: &[char] = &['&', '@', '%', '#', ':', ';', '='];
+
+pub fn render(width: u16, height: u16, seed: u64) -> String {
     let palette = Palette::standard();
-    build_scene(width, height, &palette)
+    build_scene(width, height, seed, &palette)
 }
 
-fn build_scene(width: u16, height: u16, palette: &Palette) -> String {
+fn build_scene(width: u16, height: u16, seed: u64, palette: &Palette) -> String {
+    let mut rng = StdRng::seed_from_u64(seed);
     let mut out = String::new();
 
-    // Clear to dark background
     out.push_str("\x1b[2J\x1b[H");
     out.push_str("\x1b[48;2;26;27;38m");
 
-    let tree_lines = build_tree(palette);
+    // reserve ~20% height for pot + info panel
+    let tree_height = ((height as usize) * 75 / 100).max(10);
+    let tree_width = (width as usize).min(120);
+
+    let sys = bonsai_lsystem();
+    // iterations=5: max path depth ~15 F moves. step_len = height/15 keeps tree in bounds.
+    let iterations = 5;
+    let max_path_f = iterations * 3;
+    let step_len = (tree_height as f64 * 0.85) / max_path_f as f64;
+    let lstring = sys.expand(iterations, &mut rng);
+    let cfg = TurtleConfig {
+        step_len: step_len.max(1.0),
+        angle_deg: 25.0,
+    };
+    let grid = interpret(&lstring, tree_width, tree_height, &cfg);
+
+    let tree_lines = grid_to_lines(&grid, palette, &mut rng);
     let pot_lines = build_pot();
     let info_line = build_info_panel(width);
 
     let total_art = tree_lines.len() + pot_lines.len();
     let top_pad = ((height as usize).saturating_sub(total_art + 3)) / 2;
 
-    // vertical padding
     for _ in 0..top_pad {
         out.push('\n');
     }
 
-    // center each line horizontally
+    let h_offset = ((width as usize).saturating_sub(tree_width)) / 2;
     for line in &tree_lines {
-        let visible_len = visible_width(line);
-        let pad = ((width as usize).saturating_sub(visible_len)) / 2;
-        out.push_str(&" ".repeat(pad));
+        out.push_str(&" ".repeat(h_offset));
         out.push_str(line);
         out.push('\n');
     }
@@ -48,8 +68,129 @@ fn build_scene(width: u16, height: u16, palette: &Palette) -> String {
     out
 }
 
-fn visible_width(s: &str) -> usize {
-    // strip ANSI escape sequences to count printable chars
+fn grid_to_lines(grid: &crate::turtle::Grid, palette: &Palette, rng: &mut StdRng) -> Vec<String> {
+    // Scatter leaf clusters: build a secondary leaf overlay grid
+    // Each Leaf cell sprays characters in a radius around it
+    let mut leaf_overlay: Vec<Vec<Option<usize>>> = vec![vec![None; grid.width]; grid.height];
+
+    let mut leaf_counter = 0usize;
+    for row in 0..grid.height {
+        for col in 0..grid.width {
+            if grid.cells[row][col] == Some(CellKind::Leaf) {
+                scatter_leaves(
+                    &mut leaf_overlay,
+                    row,
+                    col,
+                    grid.width,
+                    grid.height,
+                    rng,
+                    &mut leaf_counter,
+                );
+            }
+        }
+    }
+
+    let mut lines = Vec::with_capacity(grid.height);
+    for row in 0..grid.height {
+        let mut line = String::new();
+        for col in 0..grid.width {
+            if let Some(idx) = leaf_overlay[row][col] {
+                let ch = LEAF_CHARS[idx % LEAF_CHARS.len()];
+                let shade_idx = (row + col) % palette.leaves.len();
+                let (r, g, b) = palette.leaf_color(shade_idx);
+                line.push_str(&ansi_fg(r, g, b));
+                line.push(ch);
+                line.push_str(ansi_reset());
+            } else {
+                match grid.cells[row][col] {
+                    Some(CellKind::Trunk) => {
+                        let ch = branch_char_from_neighbors(grid, row, col);
+                        let (r, g, b) = palette.trunk_color(row % palette.trunk.len());
+                        line.push_str(&ansi_fg(r, g, b));
+                        line.push(ch);
+                        line.push_str(ansi_reset());
+                    }
+                    Some(CellKind::Branch) => {
+                        let ch = branch_char_from_neighbors(grid, row, col);
+                        let shade = (row % 2) + 1;
+                        let (r, g, b) = palette.trunk_color(shade % palette.trunk.len());
+                        line.push_str(&ansi_fg(r, g, b));
+                        line.push(ch);
+                        line.push_str(ansi_reset());
+                    }
+                    Some(CellKind::Leaf) => {
+                        // bare leaf marker with no overlay — shouldn't happen often
+                        let ch = LEAF_CHARS[leaf_counter % LEAF_CHARS.len()];
+                        let (r, g, b) = palette.leaf_color(leaf_counter % palette.leaves.len());
+                        line.push_str(&ansi_fg(r, g, b));
+                        line.push(ch);
+                        line.push_str(ansi_reset());
+                        leaf_counter += 1;
+                    }
+                    None => line.push(' '),
+                }
+            }
+        }
+        lines.push(line);
+    }
+    lines
+}
+
+fn scatter_leaves(
+    overlay: &mut Vec<Vec<Option<usize>>>,
+    row: usize,
+    col: usize,
+    width: usize,
+    height: usize,
+    rng: &mut StdRng,
+    counter: &mut usize,
+) {
+    let radius: isize = 3;
+    for dr in -radius..=radius {
+        for dc in -radius..=radius {
+            let dist = ((dr * dr + dc * dc) as f64).sqrt();
+            if dist > radius as f64 {
+                continue;
+            }
+            // probability decreases with distance
+            let prob = 0.85 - (dist / radius as f64) * 0.65;
+            if rng.random::<f64>() < prob {
+                let nr = row as isize + dr;
+                let nc = col as isize + dc;
+                if nr >= 0 && nr < height as isize && nc >= 0 && nc < width as isize {
+                    overlay[nr as usize][nc as usize] = Some(*counter);
+                    *counter += 1;
+                }
+            }
+        }
+    }
+}
+
+fn branch_char_from_neighbors(grid: &crate::turtle::Grid, row: usize, col: usize) -> char {
+    let has_above = row > 0 && grid.cells[row - 1][col].is_some();
+    let has_below = row + 1 < grid.height && grid.cells[row + 1][col].is_some();
+    let has_left = col > 0 && grid.cells[row][col - 1].is_some();
+    let has_right = col + 1 < grid.width && grid.cells[row][col + 1].is_some();
+    let has_ul = row > 0 && col > 0 && grid.cells[row - 1][col - 1].is_some();
+    let has_ur = row > 0 && col + 1 < grid.width && grid.cells[row - 1][col + 1].is_some();
+    let has_ll = row + 1 < grid.height && col > 0 && grid.cells[row + 1][col - 1].is_some();
+    let has_lr =
+        row + 1 < grid.height && col + 1 < grid.width && grid.cells[row + 1][col + 1].is_some();
+
+    if has_above || has_below {
+        '|'
+    } else if has_ul || has_lr {
+        '\\'
+    } else if has_ur || has_ll {
+        '/'
+    } else if has_left || has_right {
+        '_'
+    } else {
+        '.'
+    }
+}
+
+pub fn visible_width(s: &str) -> usize {
     let mut count = 0;
     let mut in_escape = false;
     for ch in s.chars() {
@@ -64,77 +205,6 @@ fn visible_width(s: &str) -> usize {
     count
 }
 
-fn build_tree(palette: &Palette) -> Vec<String> {
-    let leaf_chars = ['&', '@', '%', '#', ':', ';', '='];
-    let trunk_chars = ['|', '/', '\\', '_'];
-
-    let raw_lines: &[&str] = &[
-        "        &&      &%   &&#",
-        "     &@##& &@:  #&%;&#&&@",
-        "   && @#%&&#= @ @&%#      &",
-        "  & %&@&#&@  &# \\&  @|%&&#@%",
-        "  %@&&##@= @ @&%#   ~ #@@#& &",
-        "   %&@&    #@/_&_;_\\~   @ #  =|",
-        "   # &:;&@~      |\\       |_:;|",
-        "    &@   &@%% ://_;~\\_____///",
-        "     &%  %@=//;_  :  /   =|",
-        "         @",
-    ];
-
-    let trunk_raw: &[&str] = &[
-        "             \\",
-        "             =|\\",
-        "             ||",
-        "             ||",
-        "           ~~|",
-        "             ||",
-        "             ||",
-    ];
-
-    let mut result = Vec::new();
-    let mut leaf_idx = 0usize;
-
-    for line in raw_lines {
-        let mut colored = String::new();
-        for ch in line.chars() {
-            if leaf_chars.contains(&ch) {
-                let (r, g, b) = palette.leaf_color(leaf_idx);
-                colored.push_str(&ansi_fg(r, g, b));
-                colored.push(ch);
-                colored.push_str(ansi_reset());
-                leaf_idx += 1;
-            } else if trunk_chars.contains(&ch) {
-                let (r, g, b) = palette.trunk_color(leaf_idx % 3);
-                colored.push_str(&ansi_fg(r, g, b));
-                colored.push(ch);
-                colored.push_str(ansi_reset());
-            } else {
-                colored.push(ch);
-            }
-        }
-        result.push(colored);
-    }
-
-    let mut trunk_idx = 0usize;
-    for line in trunk_raw {
-        let mut colored = String::new();
-        for ch in line.chars() {
-            if trunk_chars.contains(&ch) || ch == '~' {
-                let (r, g, b) = palette.trunk_color(trunk_idx % 3);
-                colored.push_str(&ansi_fg(r, g, b));
-                colored.push(ch);
-                colored.push_str(ansi_reset());
-                trunk_idx += 1;
-            } else {
-                colored.push(ch);
-            }
-        }
-        result.push(colored);
-    }
-
-    result
-}
-
 fn build_pot() -> Vec<String> {
     let pot_color = (160, 130, 100);
     let lines = [
@@ -143,7 +213,6 @@ fn build_pot() -> Vec<String> {
         "  \\___________________/",
         "   ─────────────────",
     ];
-
     lines
         .iter()
         .map(|l| {
@@ -158,14 +227,11 @@ fn build_pot() -> Vec<String> {
 }
 
 fn build_info_panel(width: u16) -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
 
-    // derive day-of-year from epoch seconds (approximate, ignores leap years)
     let day_of_year = ((secs / 86400) % 365) as usize;
     let months = [31u32, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     let mut day = day_of_year as u32 + 1;
@@ -179,7 +245,6 @@ fn build_info_panel(width: u16) -> String {
     }
 
     let fact = NATURE_FACTS[day_of_year % NATURE_FACTS.len()];
-
     let header = format!("{:02}/{:02} TODAY IN NATURE", day, month);
     let border = "─".repeat(width as usize - 2);
 
@@ -218,14 +283,14 @@ mod tests {
 
     #[test]
     fn render_output_contains_leaf_chars() {
-        let output = render(80, 24);
+        let output = render(80, 24, 42);
         let has_leaf = ['&', '@', '%', '#'].iter().any(|c| output.contains(*c));
         assert!(has_leaf, "rendered output should contain leaf characters");
     }
 
     #[test]
     fn render_output_contains_reset_code() {
-        let output = render(80, 24);
+        let output = render(80, 24, 42);
         assert!(
             output.contains("\x1b[0m"),
             "rendered output must reset colors to avoid terminal bleed"
@@ -234,7 +299,7 @@ mod tests {
 
     #[test]
     fn render_output_contains_ansi_color() {
-        let output = render(80, 24);
+        let output = render(80, 24, 42);
         assert!(
             output.contains("\x1b[38;2;"),
             "rendered output should use truecolor escape codes"
@@ -254,10 +319,24 @@ mod tests {
 
     #[test]
     fn info_panel_contains_today_in_nature() {
-        let output = render(80, 24);
+        let output = render(80, 24, 42);
         assert!(
             output.contains("TODAY IN NATURE"),
             "info panel header must be present"
         );
+    }
+
+    #[test]
+    fn same_seed_produces_same_output() {
+        let a = render(80, 24, 42);
+        let b = render(80, 24, 42);
+        assert_eq!(a, b, "same seed must produce identical render");
+    }
+
+    #[test]
+    fn different_seeds_produce_different_output() {
+        let a = render(80, 24, 1);
+        let b = render(80, 24, 2);
+        assert_ne!(a, b, "different seeds should produce different trees");
     }
 }
