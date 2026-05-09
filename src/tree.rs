@@ -102,10 +102,12 @@ fn build_scene(width: u16, height: u16, seed: u64, palette: &Palette) -> String 
         out.push('\n');
     }
 
+    // Center the pot as a single block: all lines share the same left offset
+    // so the built-in indentation in the ASCII art creates the taper correctly.
+    let pot_max_width = pot_lines.iter().map(|l| visible_width(l)).max().unwrap_or(0);
+    let pot_offset = (width as usize).saturating_sub(pot_max_width) / 2;
     for line in &pot_lines {
-        let visible_len = visible_width(line);
-        let pad = ((width as usize).saturating_sub(visible_len)) / 2;
-        out.push_str(&" ".repeat(pad));
+        out.push_str(&" ".repeat(pot_offset));
         out.push_str(line);
         out.push('\n');
     }
@@ -252,7 +254,7 @@ pub fn visible_width(s: &str) -> usize {
 }
 
 fn build_pot() -> Vec<String> {
-    let pot_color = (160, 130, 100);
+    let pot_color = (190, 85, 45); // terracotta
     let lines = [
         "\\________.-./|||.________/",
         " \\          ~           /",
