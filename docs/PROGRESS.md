@@ -97,6 +97,52 @@ ANSI escape codes make string length unreliable. Always strip escapes before mea
 
 ---
 
+## Iteration 1 — Procedural Tree Generation
+
+### B-010 — L-system core engine
+**Status:** Done
+**Completed:** 2026-05-09
+
+#### Approach
+`LSystem` struct with `HashMap<char, Vec<WeightedRule>>`. `expand()` calls `step()` n times. `pick_rule()` does weighted random selection via `rand::RngExt::random::<f64>()`.
+
+#### Attempts & Failures
+- `rand` upgraded to 0.10 — `Rng::gen::<f64>()` removed, replaced with `RngExt::random::<f64>()`. Import is `use rand::RngExt` not `use rand::Rng`. Breaking change not obvious from docs.
+
+#### Solution
+8 tests passing including: classic algae L-system, stochastic determinism (same seed = same output), zero-weight rule never fires.
+
+#### Learned
+`rand` 0.10 uses a new trait `RngExt` for `.random::<T>()` replacing the old `.gen::<T>()`. When upgrading deps, compiler error `no method named 'gen' found` is the signal. Check `RngExt` import.
+
+---
+
+### B-011 / B-012 / B-013 / B-014 — Bonsai rules + turtle + character selection + seed
+**Status:** Done
+**Completed:** 2026-05-09
+
+#### Approach
+- `turtle.rs`: `interpret(lstring, w, h, cfg) -> Grid`. Bresenham rasterization per F segment. `CellKind: Trunk | Branch | Leaf`. Stack for `[`/`]`.
+- `tree.rs`: replaced hardcoded art with `bonsai_lsystem().expand(5, rng)` + `interpret()`. `scatter_leaves()` sprays leaf chars in radius-3 clusters. `branch_char_from_neighbors()` selects char by 8-way neighbor analysis.
+- `step_len = tree_height * 0.85 / (iterations * 3)` — grid-proportional.
+
+#### Attempts & Failures
+**Critical bug:** `F→FF` expansion rule + 5 iterations → trunk has 2^5=32 F steps × 1.8px = 57px. Test grid is 18 rows. Entire tree exits top of grid; only bare trunk visible. Two tests failed: `render_output_contains_leaf_chars` and `different_seeds_produce_different_output`.
+
+**Root cause:** Exponential F expansion makes tree size uncontrollable. F→FF is the standard L-system textbook approach but incompatible with bounded grids without careful step_len scaling.
+
+**Fix:** Remove `F→FF` rule entirely. F stays as F (identity). Step_len calculated from grid proportions: `(height * 0.85) / max_path_depth`. Max path depth estimated as `iterations * 3` (each X rule has ~3 F chars).
+
+#### Solution
+40 tests passing. Tree fits in any grid size. Same seed = same tree (verified by test).
+
+#### Learned
+**L-system + bounded grids:** Textbook L-systems with `F→FF` grow exponentially and assume infinite canvas. For terminal rendering, either: (a) remove F expansion, control length via step_len, OR (b) compute step_len as `target_height / (2^iterations)`. Option (a) is simpler and more controllable.
+
+**8-neighbor char selection:** The `branch_char_from_neighbors()` approach is simpler than storing angle in each cell. Works well for post-processing. Limitation: isolated dots get `'.'` which is visible — acceptable for now, improve in Iter 3.
+
+---
+
 ## Open Questions / Assumptions to Resolve
 
 Track unresolved questions that could cause rework if wrong.

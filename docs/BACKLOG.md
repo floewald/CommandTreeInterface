@@ -48,34 +48,29 @@ Each iteration produces a **shippable increment** — the binary does something 
 
 ### Issues
 
-- [ ] **B-010** — Implement L-system core engine
-  - Define `LSystem` struct: axiom, rules, iterations
-  - `fn generate(&self, iterations: usize) -> String` expands rules
-  - Unit tests: known axiom + rules → expected expansion
+- [x] **B-010** — Implement L-system core engine ✓ 2026-05-09
+  - `LSystem` struct, `WeightedRule`, stochastic `expand()` via seeded `StdRng`
+  - 8 tests: algae example, passthrough, determinism, divergence, growth, zero-weight
 
-- [ ] **B-011** — Define bonsai-specific L-system rules
-  - Branching rules that produce tree-like structures
-  - Angle parameters for branch spread
-  - Length decay per generation
-  - Stochastic rules (seed-controlled randomness for natural look)
+- [x] **B-011** — Define bonsai-specific L-system rules ✓ 2026-05-09
+  - X→F[+X][-X]FX (0.4), F[+X]FX (0.3), F[-X]FX (0.3)
+  - F has no production rule — length controlled by TurtleConfig.step_len
 
-- [ ] **B-012** — Turtle graphics interpreter
-  - Interpret L-system output as drawing commands
-  - `F` = forward, `+`/`-` = rotate, `[`/`]` = push/pop state
-  - Output: list of line segments with positions
-  - Map segments to character grid (2D char array)
+- [x] **B-012** — Turtle graphics interpreter ✓ 2026-05-09
+  - Bresenham line rasterization, bracket stack, Trunk/Branch/Leaf cell types
+  - `interpret(lstring, width, height, cfg) -> Grid`
+  - 7 tests covering draw, push/pop, out-of-bounds safety, leaf presence
 
-- [ ] **B-013** — Character selection for tree parts
-  - Trunk chars: `|`, `/`, `\`, `─`
-  - Branch chars: `/`, `\`, `_`, `;`, `:`
-  - Leaf chars: `&`, `@`, `%`, `#`, `*`
-  - Selection based on angle/position
-  - Unit tests for character mapping
+- [x] **B-013** — Character selection for tree parts ✓ 2026-05-09
+  - `branch_char_from_neighbors()` — 8-neighbor analysis → |, \, /, _
+  - Leaf scatter: radius-3 spray with distance-weighted probability
+  - Trunk chars: golden-yellow palette shades
 
-- [ ] **B-014** — Seed-based RNG integration
-  - Use `rand` crate with `StdRng::seed_from_u64(seed)`
-  - Same seed → same tree always
-  - Default seed from current timestamp → unique tree each run
+- [x] **B-014** — Seed-based RNG integration ✓ 2026-05-09
+  - `StdRng::seed_from_u64(seed)` — same seed → same tree always
+  - Default: current Unix timestamp → unique tree each run
+  - `--seed` CLI flag wired to `main.rs`
+  - Tests: same-seed determinism, different-seed divergence
   - CLI `--seed` flag wired up
 
 **Deliverable:** `cargo run --seed 42` renders a procedurally generated tree. Different seeds = different trees. Same seed = same tree.
