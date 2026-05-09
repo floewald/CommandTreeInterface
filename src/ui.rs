@@ -26,7 +26,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         area,
     );
 
-    let info_height = 4u16;
+    let info_height = 3u16; // top border (with date) + fact line + bottom border
     let tree_area_height = area.height.saturating_sub(info_height);
 
     let chunks = Layout::vertical([
@@ -175,23 +175,21 @@ fn ground_lines(width: usize) -> Vec<Line<'static>> {
 
 fn build_info_panel<'a>() -> Paragraph<'a> {
     let (day, month) = day_and_month_today();
-    let header = format!("{:02}/{:02} TODAY IN NATURE", day, month);
     let fact = nature_fact_today();
+    // Date lives in the border title; content area shows only the fact.
+    let title = format!(" {:02}/{:02} TODAY IN NATURE ", day, month);
 
-    let text = Text::from(vec![
-        Line::from(Span::styled(
-            header,
-            Style::default().fg(Color::Rgb(180, 180, 60)),
-        )),
-        Line::from(Span::styled(
-            fact,
-            Style::default().fg(Color::Rgb(200, 200, 200)),
-        )),
-    ]);
-
-    Paragraph::new(text).block(
+    Paragraph::new(Text::from(Line::from(Span::styled(
+        fact,
+        Style::default().fg(Color::Rgb(200, 200, 200)),
+    ))))
+    .block(
         Block::default()
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Rgb(74, 154, 58))),
+            .border_style(Style::default().fg(Color::Rgb(74, 154, 58)))
+            .title(Span::styled(
+                title,
+                Style::default().fg(Color::Rgb(180, 180, 60)),
+            )),
     )
 }

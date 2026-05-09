@@ -119,9 +119,6 @@ fn build_scene(width: u16, height: u16, seed: u64, palette: &Palette) -> String 
     let mut rng = StdRng::seed_from_u64(seed);
     let mut out = String::new();
 
-    out.push_str("\x1b[2J\x1b[H");
-    out.push_str("\x1b[48;2;26;27;38m");
-
     let tree_height = ((height as usize) * 75 / 100).max(10);
     let tree_width = (width as usize).min(120);
 
@@ -270,7 +267,7 @@ fn build_pot() -> Vec<String> {
         "\\________.-./|||.________/",
         " \\          ~           /",
         "  \\____________________/",
-        "   ─────────────────",
+        "   ─                  ─",
     ];
     lines
         .iter()
@@ -301,21 +298,30 @@ fn build_ground_line(width: u16) -> String {
     )
 }
 
-fn build_info_panel(width: u16) -> String {
+fn build_info_panel(term_width: u16) -> String {
     let (day, month) = day_and_month_today();
     let fact = nature_fact_today();
     let header = format!("{:02}/{:02} TODAY IN NATURE", day, month);
-    let border = "─".repeat(width as usize - 2);
 
-    let g = ansi_fg(74, 154, 58);   // green — reapplied after every text reset
-    let y = ansi_fg(180, 180, 60);
-    let w = ansi_fg(200, 200, 200);
+    let tw = term_width as usize;
+    let inner_w = tw.saturating_sub(2);   // chars between ┌ and ┐
+    let content_w = tw.saturating_sub(4); // chars for "│ {content} │"
+
+    // Embed date in top border: ┌─ DD/MM TODAY IN NATURE ─────┐
+    let title_section = format!("─ {header} ");
+    let filler = inner_w.saturating_sub(title_section.chars().count());
+    let top = format!("{title_section}{}", "─".repeat(filler));
+
+    // Pad fact so closing │ always aligns with ┐/┘ corners.
+    let fact_display: String = fact.chars().take(content_w).collect();
+    let fact_padded = format!("{:<width$}", fact_display, width = content_w);
+
+    let g = ansi_fg(74, 154, 58);
+    let wc = ansi_fg(200, 200, 200);
     let r = ansi_reset();
+    let bottom = "─".repeat(inner_w);
 
-    // Each │ is explicitly preceded by {g} so text resets don't bleed into borders.
-    format!(
-        "{g}┌{border}┐\n{g}│ {y}{header}{g} │\n{g}│ {w}{fact}{g} │\n{g}└{border}┘{r}",
-    )
+    format!("{g}┌{top}┐\n{g}│ {wc}{fact_padded}{g} │\n{g}└{bottom}┘{r}")
 }
 
 pub static NATURE_FACTS: &[&str] = &[
