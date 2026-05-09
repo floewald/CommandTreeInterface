@@ -4,9 +4,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::cli::Mode;
 use crate::color::{ansi_fg, ansi_reset, ColorDepth, Palette};
-use crate::turtle::{bonsai_lsystem, interpret, CellKind, TurtleConfig};
+use crate::turtle::{bonsai_lsystem, interpret, CellKind, Grid, TurtleConfig};
 
-const LEAF_CHARS: &[char] = &['&', '@', '%', '#', ':', ';', '='];
+pub const LEAF_CHARS: &[char] = &['&', '@', '%', '#', ':', ';', '='];
 
 pub fn render(width: u16, height: u16, seed: u64, mode: Mode, color: ColorDepth) -> String {
     let palette = palette_for_mode(&mode);
@@ -18,7 +18,7 @@ pub fn render(width: u16, height: u16, seed: u64, mode: Mode, color: ColorDepth)
     }
 }
 
-fn palette_for_mode(mode: &Mode) -> Palette {
+pub fn palette_for_mode(mode: &Mode) -> Palette {
     match mode {
         Mode::Standard => Palette::standard(),
         Mode::Blossom => Palette::blossom(),
@@ -29,22 +29,75 @@ fn palette_for_mode(mode: &Mode) -> Palette {
 }
 
 fn current_month() -> u8 {
+    day_and_month_today().1 as u8
+}
+
+pub fn day_and_month_today() -> (u32, u32) {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
     let day_of_year = ((secs / 86400) % 365) as u32;
     let months = [31u32, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    let mut remaining = day_of_year;
-    let mut month = 1u8;
+    let mut day = day_of_year + 1;
+    let mut month = 1u32;
     for m in &months {
-        if remaining < *m {
+        if day <= *m {
             break;
         }
-        remaining -= m;
+        day -= m;
         month += 1;
     }
-    month
+    (day, month)
+}
+
+pub fn nature_fact_today() -> &'static str {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let day_of_year = ((secs / 86400) % 365) as usize;
+    NATURE_FACTS[day_of_year % NATURE_FACTS.len()]
+}
+
+/// Compute a leaf scatter overlay for a grid: each Leaf cell sprays neighbouring
+/// positions with probability that falls off with distance.
+pub fn compute_leaf_overlay(grid: &Grid, rng: &mut StdRng) -> Vec<Vec<Option<usize>>> {
+    let mut overlay: Vec<Vec<Option<usize>>> = vec![vec![None; grid.width]; grid.height];
+    let mut counter = 0usize;
+    #[allow(clippy::needless_range_loop)]
+    for row in 0..grid.height {
+        for col in 0..grid.width {
+            if grid.cells[row][col] == Some(CellKind::Leaf) {
+                scatter_leaves(&mut overlay, row, col, grid.width, grid.height, rng, &mut counter);
+            }
+        }
+    }
+    overlay
+}
+
+pub fn branch_char_from_neighbors(grid: &Grid, row: usize, col: usize) -> char {
+    let has_above = row > 0 && grid.cells[row - 1][col].is_some();
+    let has_below = row + 1 < grid.height && grid.cells[row + 1][col].is_some();
+    let has_left = col > 0 && grid.cells[row][col - 1].is_some();
+    let has_right = col + 1 < grid.width && grid.cells[row][col + 1].is_some();
+    let has_ul = row > 0 && col > 0 && grid.cells[row - 1][col - 1].is_some();
+    let has_ur = row > 0 && col + 1 < grid.width && grid.cells[row - 1][col + 1].is_some();
+    let has_ll = row + 1 < grid.height && col > 0 && grid.cells[row + 1][col - 1].is_some();
+    let has_lr =
+        row + 1 < grid.height && col + 1 < grid.width && grid.cells[row + 1][col + 1].is_some();
+
+    if has_above || has_below {
+        '|'
+    } else if has_ul || has_lr {
+        '\\'
+    } else if has_ur || has_ll {
+        '/'
+    } else if has_left || has_right {
+        '_'
+    } else {
+        '.'
+    }
 }
 
 fn strip_ansi_codes(s: &str) -> String {
@@ -69,7 +122,6 @@ fn build_scene(width: u16, height: u16, seed: u64, palette: &Palette) -> String 
     out.push_str("\x1b[2J\x1b[H");
     out.push_str("\x1b[48;2;26;27;38m");
 
-    // reserve ~25% height for pot + info panel
     let tree_height = ((height as usize) * 75 / 100).max(10);
     let tree_width = (width as usize).min(120);
 
@@ -102,8 +154,6 @@ fn build_scene(width: u16, height: u16, seed: u64, palette: &Palette) -> String 
         out.push('\n');
     }
 
-    // Center the pot as a single block: all lines share the same left offset
-    // so the built-in indentation in the ASCII art creates the taper correctly.
     let pot_max_width = pot_lines.iter().map(|l| visible_width(l)).max().unwrap_or(0);
     let pot_offset = (width as usize).saturating_sub(pot_max_width) / 2;
     for line in &pot_lines {
@@ -120,40 +170,12 @@ fn build_scene(width: u16, height: u16, seed: u64, palette: &Palette) -> String 
     out
 }
 
-fn build_ground_line(width: u16) -> String {
-    let chars = [',', '.', '~', '.', ',', '~', ','];
-    let line: String = (0..width as usize)
-        .map(|i| chars[i % chars.len()])
-        .collect();
-    // earthy green-brown — moss and soil
-    format!("{}{}{}\n{}{}{}",
-        ansi_fg(60, 100, 30), line, ansi_reset(),
-        ansi_fg(90, 65, 25), line, ansi_reset()
-    )
-}
-
 #[allow(clippy::needless_range_loop)]
-fn grid_to_lines(grid: &crate::turtle::Grid, palette: &Palette, rng: &mut StdRng) -> Vec<String> {
-    let mut leaf_overlay: Vec<Vec<Option<usize>>> = vec![vec![None; grid.width]; grid.height];
-    let mut leaf_counter = 0usize;
-
-    for row in 0..grid.height {
-        for col in 0..grid.width {
-            if grid.cells[row][col] == Some(CellKind::Leaf) {
-                scatter_leaves(
-                    &mut leaf_overlay,
-                    row,
-                    col,
-                    grid.width,
-                    grid.height,
-                    rng,
-                    &mut leaf_counter,
-                );
-            }
-        }
-    }
+fn grid_to_lines(grid: &Grid, palette: &Palette, rng: &mut StdRng) -> Vec<String> {
+    let leaf_overlay = compute_leaf_overlay(grid, rng);
 
     let mut lines = Vec::with_capacity(grid.height);
+    let mut leaf_counter = 0usize;
     for row in 0..grid.height {
         let mut line = String::new();
         for col in 0..grid.width {
@@ -227,30 +249,6 @@ fn scatter_leaves(
     }
 }
 
-fn branch_char_from_neighbors(grid: &crate::turtle::Grid, row: usize, col: usize) -> char {
-    let has_above = row > 0 && grid.cells[row - 1][col].is_some();
-    let has_below = row + 1 < grid.height && grid.cells[row + 1][col].is_some();
-    let has_left = col > 0 && grid.cells[row][col - 1].is_some();
-    let has_right = col + 1 < grid.width && grid.cells[row][col + 1].is_some();
-    let has_ul = row > 0 && col > 0 && grid.cells[row - 1][col - 1].is_some();
-    let has_ur = row > 0 && col + 1 < grid.width && grid.cells[row - 1][col + 1].is_some();
-    let has_ll = row + 1 < grid.height && col > 0 && grid.cells[row + 1][col - 1].is_some();
-    let has_lr =
-        row + 1 < grid.height && col + 1 < grid.width && grid.cells[row + 1][col + 1].is_some();
-
-    if has_above || has_below {
-        '|'
-    } else if has_ul || has_lr {
-        '\\'
-    } else if has_ur || has_ll {
-        '/'
-    } else if has_left || has_right {
-        '_'
-    } else {
-        '.'
-    }
-}
-
 pub fn visible_width(s: &str) -> usize {
     let mut count = 0;
     let mut in_escape = false;
@@ -287,25 +285,25 @@ fn build_pot() -> Vec<String> {
         .collect()
 }
 
+fn build_ground_line(width: u16) -> String {
+    let chars = [',', '.', '~', '.', ',', '~', ','];
+    let line: String = (0..width as usize)
+        .map(|i| chars[i % chars.len()])
+        .collect();
+    format!(
+        "{}{}{}\n{}{}{}",
+        ansi_fg(60, 100, 30),
+        line,
+        ansi_reset(),
+        ansi_fg(90, 65, 25),
+        line,
+        ansi_reset()
+    )
+}
+
 fn build_info_panel(width: u16) -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-
-    let day_of_year = ((secs / 86400) % 365) as usize;
-    let months = [31u32, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    let mut day = day_of_year as u32 + 1;
-    let mut month = 1u32;
-    for m in &months {
-        if day <= *m {
-            break;
-        }
-        day -= m;
-        month += 1;
-    }
-
-    let fact = NATURE_FACTS[day_of_year % NATURE_FACTS.len()];
+    let (day, month) = day_and_month_today();
+    let fact = nature_fact_today();
     let header = format!("{:02}/{:02} TODAY IN NATURE", day, month);
     let border = "─".repeat(width as usize - 2);
 
@@ -323,7 +321,7 @@ fn build_info_panel(width: u16) -> String {
     )
 }
 
-static NATURE_FACTS: &[&str] = &[
+pub static NATURE_FACTS: &[&str] = &[
     "Bonsai cultivation began in China over 1,000 years ago.",
     "A single oak tree can support over 500 species of insects.",
     "Cherry blossoms bloom for only one to two weeks each spring.",
@@ -336,6 +334,34 @@ static NATURE_FACTS: &[&str] = &[
     "Mistletoe is a parasitic plant that grows on tree branches.",
     "Ferns are among the oldest plant species, predating dinosaurs.",
     "Willows were used in traditional medicine for pain relief.",
+    "Sakura petals are edible and used in Japanese sweets.",
+    "The ginkgo tree has survived unchanged for 270 million years.",
+    "Autumn leaves fall after a layer of cells severs them from branches.",
+    "Mycelium networks let trees share nutrients underground.",
+    "Birch sap flows in early spring before the leaves emerge.",
+    "Acorns take 18 months to mature on English oaks.",
+    "A mature beech tree transpires 400 litres of water a day.",
+    "Cork oak bark regrows after harvesting without harming the tree.",
+    "Japanese maples have more leaf varieties than any other tree genus.",
+    "The baobab can store tens of thousands of litres of water in its trunk.",
+    "Conifers keep their needles green through winter via antifreeze proteins.",
+    "Redwood trees draw moisture from coastal fog through their needles.",
+    "The rowan berry turns bright red exactly when migrating birds arrive.",
+    "Holly berries are poisonous to humans but essential winter food for thrushes.",
+    "Snowdrops produce glycoproteins that act as natural antifreeze.",
+    "Magnolias evolved before bees — they are pollinated by beetles.",
+    "Autumn is the best time to plant deciduous trees: roots grow while tops rest.",
+    "The weeping willow's drooping shape helps shed heavy snow loads.",
+    "Ice crystals form inside plant cells to puncture them — antifreeze prevents this.",
+    "Winter jasmine flowers before its leaves appear, in January.",
+    "The Norway spruce is the traditional Christmas tree species.",
+    "Frost hollows form where cold air collects in valleys — plants there must tolerate extremes.",
+    "Spring ephemerals like wood anemone race to flower before the canopy closes.",
+    "Sap rises in maples when day temperatures warm but nights stay below freezing.",
+    "Elder flowers appear in June; berries in September on the same plant.",
+    "The horse chestnut's sticky buds protect new leaves through winter.",
+    "Hornbeam wood is so hard it was used for mill wheels and butchers' blocks.",
+    "Bluebell bulbs contain a starch that medieval bookbinders used as glue.",
 ];
 
 #[cfg(test)]
@@ -430,7 +456,6 @@ mod tests {
 
     #[test]
     fn season_mode_renders_without_panic() {
-        // season picks palette from current date — just verify it doesn't crash
         let output = render(80, 24, 42, Mode::Season, ColorDepth::True);
         assert!(!output.is_empty());
     }
@@ -455,5 +480,18 @@ mod tests {
     fn strip_ansi_codes_removes_escape_sequences() {
         let input = "\x1b[38;2;255;0;0mhello\x1b[0m world";
         assert_eq!(strip_ansi_codes(input), "hello world");
+    }
+
+    #[test]
+    fn compute_leaf_overlay_fills_area_around_leaf_cells() {
+        use rand::SeedableRng;
+        let sys = crate::turtle::bonsai_lsystem();
+        let mut rng = StdRng::seed_from_u64(42);
+        let lstring = sys.expand(4, &mut rng);
+        let cfg = TurtleConfig::default();
+        let grid = interpret(&lstring, 80, 40, &cfg);
+        let overlay = compute_leaf_overlay(&grid, &mut rng);
+        let filled = overlay.iter().flatten().filter(|c| c.is_some()).count();
+        assert!(filled > 0, "leaf overlay should have filled cells");
     }
 }

@@ -212,6 +212,40 @@ Never call `SystemTime::now()` inside tests you want to be deterministic. Inject
 
 ---
 
+---
+
+## Iteration 3 — TUI Framework & Layout
+
+### B-030 / B-031 / B-032 / B-033 / B-034 — ratatui TUI + layout + info panel + facts
+**Status:** Done (B-035 config file deferred)
+**Completed:** 2026-05-09
+
+#### Approach
+- Added `ratatui = "0.29"` dep. Cargo resolves two crossterm versions: ratatui uses 0.28.1, our static-mode path keeps 0.29.0. They live in separate code paths — no conflict.
+- `src/tui.rs`: terminal setup (raw mode + alternate screen), 200ms tick event loop, `q`/Ctrl+C exit, teardown via `LeaveAlternateScreen`.
+- `src/ui.rs`: `draw(frame, seed, mode)` — builds `Text<'static>` by converting the Grid to ratatui `Span`s (each cell is one Span with `Color::Rgb`). Layout: vertical split — tree area fills remaining height, info panel fixed at 4 lines.
+- `src/tree.rs`: extracted `compute_leaf_overlay`, `branch_char_from_neighbors`, `day_and_month_today`, `nature_fact_today`, `palette_for_mode` as `pub` so `ui.rs` can share the same logic without duplication.
+- `main.rs`: branches on `--static-mode`. Static → raw ANSI stdout (existing `render()`). Default → `tui::run()` with alternate screen.
+- Nature facts expanded from 12 to 40 seasonally-themed entries.
+
+#### Attempts & Failures
+- `crossterm v0.28.1` vs `v0.29.0` two-version concern: solved by using `ratatui::crossterm::*` re-export in tui.rs, keeping `crossterm::terminal::size` in the static path. The two versions live at different call sites, no type mixing.
+- `Span<'static>` lifetime: owned `String` content gives `Cow::Owned` → `'static` lifetime. `&'static str` from `nature_fact_today()` gives `Cow::Borrowed` → `'static`. Both work without explicit lifetime annotations.
+
+#### Solution
+63 tests passing, clippy clean. Two render paths:
+- `cargo run -- --static-mode` → raw ANSI (scripts, pipes, `--color none`)
+- `cargo run` → ratatui TUI, alternate screen, `q` to quit
+
+#### Learned
+**ratatui Span lifetimes**: `Span<'static>` works for both owned Strings (via `Cow::Owned`) and `&'static str` (via `Cow::Borrowed`). The lifetime refers to the inner `Cow` borrow, not the Span itself. Build `Text<'static>` from a Vec of Lines, then pass to `Paragraph::new()` — ratatui renders it within the widget bounds automatically.
+
+**Two-backend crossterm**: ratatui 0.29 pins crossterm 0.28.x. Cargo will compile both if your crate has an explicit 0.29 dep. Keep them in separate code paths (static vs TUI) and use `ratatui::crossterm::*` for all TUI-side crossterm usage — this avoids mismatched `Event` types at compile time.
+
+**B-035 deferred**: TOML config file (`~/.config/bonsai-cli/config.toml`) deferred. The `--color`, `--mode`, `--seed` CLI flags provide equivalent per-run configuration. Config file will be useful when animations and default preferences are implemented in Iter 4–5.
+
+---
+
 ## Open Questions / Assumptions to Resolve
 
 Track unresolved questions that could cause rework if wrong.

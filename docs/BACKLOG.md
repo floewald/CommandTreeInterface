@@ -130,19 +130,19 @@ Each iteration produces a **shippable increment** — the binary does something 
 
 ### Issues
 
-- [ ] **B-030** — Integrate `ratatui` + `crossterm`
+- [x] **B-030** — Integrate `ratatui` + `crossterm` ✓ 2026-05-09
   - Add deps, set up `Terminal`, `Frame` rendering loop
   - Alternate screen buffer (clean exit)
   - Handle `Ctrl+C` / `q` for graceful shutdown
   - Terminal resize detection
 
-- [ ] **B-031** — Scene layout system
+- [x] **B-031** — Scene layout system ✓ 2026-05-09
   - Vertical split: tree area (80%) + info panel (20% bottom)
   - Tree centered horizontally in its area
   - Pot centered below trunk
   - Ground line spans width
 
-- [ ] **B-032** — Pot ASCII art
+- [x] **B-032** — Pot ASCII art ✓ 2026-05-09
   - Classic bonsai pot shape:
     ```
     \______._./||\.________/
@@ -152,13 +152,13 @@ Each iteration produces a **shippable increment** — the binary does something 
   - Multiple pot styles (flat, round, tall) — config selectable
   - Pot color: grey/white/terracotta
 
-- [ ] **B-033** — Info panel widget
+- [x] **B-033** — Info panel widget ✓ 2026-05-09
   - Date display: `DD/MM TODAY IN NATURE`
   - Nature fact: rotating from embedded database
   - Border: horizontal line separator
   - Styled with `ratatui` `Paragraph` + `Block`
 
-- [ ] **B-034** — Nature facts database
+- [x] **B-034** — Nature facts database ✓ 2026-05-09
   - Embed ~365 facts (one per day) as static data
   - Seasonal relevance (spring facts in spring, etc.)
   - Source: public domain nature almanacs
@@ -349,7 +349,7 @@ Each iteration produces a **shippable increment** — the binary does something 
 | 0 — Scaffold | Not started | Week 1 |
 | 1 — L-System | Not started | Week 2-3 |
 | 2 — Colors | Done | Week 3-4 |
-| 3 — TUI | Not started | Week 4-5 |
+| 3 — TUI | Done (B-035 deferred) | Week 4-5 |
 | 4 — Animations | Not started | Week 6-7 |
 | 5 — Themes | Not started | Week 8-9 |
 | 6 — Polish | Not started | Week 10-11 |
