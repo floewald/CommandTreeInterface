@@ -19,24 +19,24 @@ Each iteration produces a **shippable increment** — the binary does something 
 
 ### Issues
 
-- [ ] **B-001** — Init cargo project with workspace structure
+- [x] **B-001** — Init cargo project with workspace structure ✓ 2026-05-09
   - `cargo init --name bonsai-cli`
   - Set up `src/main.rs`, `Cargo.toml` with metadata
   - Add LICENSE (MIT), `.gitignore`
   - Configure `rust-toolchain.toml` (stable)
 
-- [ ] **B-002** — Hardcoded ASCII tree output with ANSI colors
-  - Print a small hand-drawn bonsai to stdout
-  - Use raw `\x1b[38;2;r;g;bm` escape codes (no deps yet)
-  - Multiple green tones for leaves, brown for trunk
-  - Verify renders correctly in common terminals (iTerm2, Terminal.app, Alacritty)
+- [x] **B-002** — Hardcoded ASCII tree output with ANSI colors ✓ 2026-05-09
+  - Pybonsai-style aesthetic: multi-tone green leaves, golden trunk, pot, info panel
+  - Raw `\x1b[38;2;r;g;bm` truecolor escape codes + crossterm for terminal size
+  - Responsive centering, date + nature facts panel
+  - 6 tests covering color output, leaf chars, reset codes, visible width stripping
 
-- [ ] **B-003** — Add `clap` for CLI argument parsing
+- [x] **B-003** — Add `clap` for CLI argument parsing ✓ 2026-05-09
   - `--mode <standard|blossom|autumn|winter|season>`
   - `--seed <u64>` for reproducible trees
-  - `--static` flag (disables animation; default = animated)
+  - `--static-mode` flag (disables animation; default = animated)
   - `--theme <bonsai>` (only one for now)
-  - `--help` with nice description
+  - 9 tests: defaults, all modes, static flag, seed, invalid mode rejection
 
 **Deliverable:** `cargo run` prints a colored ASCII bonsai. Seed flag exists but doesn't affect output yet.
 
