@@ -112,11 +112,24 @@ fn build_scene(width: u16, height: u16, seed: u64, palette: &Palette) -> String 
         out.push('\n');
     }
 
+    out.push_str(&build_ground_line(width));
     out.push('\n');
     out.push_str(&info_line);
     out.push_str(ansi_reset());
 
     out
+}
+
+fn build_ground_line(width: u16) -> String {
+    let chars = [',', '.', '~', '.', ',', '~', ','];
+    let line: String = (0..width as usize)
+        .map(|i| chars[i % chars.len()])
+        .collect();
+    // earthy green-brown — moss and soil
+    format!("{}{}{}\n{}{}{}",
+        ansi_fg(60, 100, 30), line, ansi_reset(),
+        ansi_fg(90, 65, 25), line, ansi_reset()
+    )
 }
 
 #[allow(clippy::needless_range_loop)]
@@ -254,7 +267,7 @@ pub fn visible_width(s: &str) -> usize {
 }
 
 fn build_pot() -> Vec<String> {
-    let pot_color = (190, 85, 45); // terracotta
+    let pot_color = (120, 120, 120); // grey ceramic
     let lines = [
         "\\________.-./|||.________/",
         " \\          ~           /",
