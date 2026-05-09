@@ -1,5 +1,6 @@
 mod cli;
 mod color;
+mod lsystem;
 mod tree;
 
 use clap::Parser;
