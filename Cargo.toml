@@ -1,0 +1,12 @@
+[package]
+name = "bonsai-cli"
+version = "0.1.0"
+edition = "2021"
+description = "Procedurally generated ASCII bonsai trees for your terminal"
+authors = ["Florian Ewald"]
+license = "MIT"
+repository = "https://github.com/floewald/bonsai-cli"
+
+[dependencies]
+
+[dev-dependencies]

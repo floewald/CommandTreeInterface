@@ -1,0 +1,360 @@
+# bonsai-cli — Development Backlog
+
+## Development Loop
+
+Each iteration follows a **RAPH loop** (Read → Architect → Program → Harden):
+
+1. **Read** — Study the problem space. Read relevant algorithms, review prior art, understand constraints.
+2. **Architect** — Design the solution. Data structures, interfaces, module boundaries. Sketch before code.
+3. **Program** — Implement. TDD where sensible (red → green → refactor). Small commits.
+4. **Harden** — Test edge cases, benchmark, document. Snapshot tests for visual output. Clippy clean.
+
+Each iteration produces a **shippable increment** — the binary does something useful after every iteration, not just at the end.
+
+---
+
+## Iteration 0 — Scaffold & First Pixel
+
+**Goal:** Cargo project compiles, renders a single hardcoded ASCII tree to the terminal with raw ANSI colors. No TUI framework yet. Prove the concept.
+
+### Issues
+
+- [ ] **B-001** — Init cargo project with workspace structure
+  - `cargo init --name bonsai-cli`
+  - Set up `src/main.rs`, `Cargo.toml` with metadata
+  - Add LICENSE (MIT), `.gitignore`
+  - Configure `rust-toolchain.toml` (stable)
+
+- [ ] **B-002** — Hardcoded ASCII tree output with ANSI colors
+  - Print a small hand-drawn bonsai to stdout
+  - Use raw `\x1b[38;2;r;g;bm` escape codes (no deps yet)
+  - Multiple green tones for leaves, brown for trunk
+  - Verify renders correctly in common terminals (iTerm2, Terminal.app, Alacritty)
+
+- [ ] **B-003** — Add `clap` for CLI argument parsing
+  - `--mode <standard|blossom|autumn|winter|season>`
+  - `--seed <u64>` for reproducible trees
+  - `--static` flag (disables animation; default = animated)
+  - `--theme <bonsai>` (only one for now)
+  - `--help` with nice description
+
+**Deliverable:** `cargo run` prints a colored ASCII bonsai. Seed flag exists but doesn't affect output yet.
+
+---
+
+## Iteration 1 — Procedural Tree Generation (L-System)
+
+**Goal:** Generate trees procedurally from a seed. Different seeds produce different trees. Foundation algorithm working.
+
+### Issues
+
+- [ ] **B-010** — Implement L-system core engine
+  - Define `LSystem` struct: axiom, rules, iterations
+  - `fn generate(&self, iterations: usize) -> String` expands rules
+  - Unit tests: known axiom + rules → expected expansion
+
+- [ ] **B-011** — Define bonsai-specific L-system rules
+  - Branching rules that produce tree-like structures
+  - Angle parameters for branch spread
+  - Length decay per generation
+  - Stochastic rules (seed-controlled randomness for natural look)
+
+- [ ] **B-012** — Turtle graphics interpreter
+  - Interpret L-system output as drawing commands
+  - `F` = forward, `+`/`-` = rotate, `[`/`]` = push/pop state
+  - Output: list of line segments with positions
+  - Map segments to character grid (2D char array)
+
+- [ ] **B-013** — Character selection for tree parts
+  - Trunk chars: `|`, `/`, `\`, `─`
+  - Branch chars: `/`, `\`, `_`, `;`, `:`
+  - Leaf chars: `&`, `@`, `%`, `#`, `*`
+  - Selection based on angle/position
+  - Unit tests for character mapping
+
+- [ ] **B-014** — Seed-based RNG integration
+  - Use `rand` crate with `StdRng::seed_from_u64(seed)`
+  - Same seed → same tree always
+  - Default seed from current timestamp → unique tree each run
+  - CLI `--seed` flag wired up
+
+**Deliverable:** `cargo run --seed 42` renders a procedurally generated tree. Different seeds = different trees. Same seed = same tree.
+
+---
+
+## Iteration 2 — Color Engine & Modes
+
+**Goal:** Multi-tone colored foliage. All five modes working with distinct palettes.
+
+### Issues
+
+- [ ] **B-020** — Color palette data structure
+  - `struct Palette { name, leaf_colors: Vec<Color>, trunk_colors: Vec<Color>, ground_color, bg_color }`
+  - `Color` supports RGB truecolor
+  - Each leaf char gets random color from palette (seed-controlled)
+
+- [ ] **B-021** — Terminal capability detection & fallback
+  - Detect truecolor support (`COLORTERM=truecolor`)
+  - Fallback: truecolor → 256-color → 16-color → no color
+  - Map RGB to nearest 256-color using Euclidean distance in RGB space
+  - Test flag: `--color <true|256|16|none>`
+
+- [ ] **B-022** — Implement Standard mode palette
+  - 4-5 green tones: `#2d5a1e`, `#3a7a2a`, `#4a9a3a`, `#6abf4a`, `#8fd46a`
+  - Trunk browns: `#5c3d1e`, `#7a5230`, `#8b6914`
+  - Leaves denser at branch tips
+
+- [ ] **B-023** — Implement Blossom mode palette
+  - Pink/magenta: `#ff69b4`, `#ff1493`, `#db7093`, `#fff0f5`
+  - Mixed with green — ~40% blossoms, 60% green
+  - White accent chars for petal scatter
+
+- [ ] **B-024** — Implement Autumn mode palette
+  - Gradient: red `#dc143c` → orange `#ff8c00` → yellow `#ffd700` → brown `#8b4513`
+  - Leaf density reduced 30% vs standard (thinning canopy)
+  - Fallen leaves on ground line
+
+- [ ] **B-025** — Implement Winter mode palette
+  - Bare branches (no/minimal leaves)
+  - Snow accents: white chars on branches (`*`, `.`)
+  - Ice blue: `#b0e0e6`, `#add8e6`
+  - Ground: white snow chars
+
+- [ ] **B-026** — Implement Season auto-detection
+  - Read system date → determine hemisphere (configurable, default northern)
+  - Mar-May → Blossom, Jun-Aug → Standard, Sep-Nov → Autumn, Dec-Feb → Winter
+  - `--hemisphere <north|south>` flag
+
+**Deliverable:** All modes render with rich multi-tone colors. `--mode season` picks based on date.
+
+---
+
+## Iteration 3 — TUI Framework & Layout
+
+**Goal:** Migrate from raw stdout to `ratatui`. Add pot, ground, info panel. Proper layout.
+
+### Issues
+
+- [ ] **B-030** — Integrate `ratatui` + `crossterm`
+  - Add deps, set up `Terminal`, `Frame` rendering loop
+  - Alternate screen buffer (clean exit)
+  - Handle `Ctrl+C` / `q` for graceful shutdown
+  - Terminal resize detection
+
+- [ ] **B-031** — Scene layout system
+  - Vertical split: tree area (80%) + info panel (20% bottom)
+  - Tree centered horizontally in its area
+  - Pot centered below trunk
+  - Ground line spans width
+
+- [ ] **B-032** — Pot ASCII art
+  - Classic bonsai pot shape:
+    ```
+    \______._./||\.________/
+     \         ~          /
+      \_________________ /
+    ```
+  - Multiple pot styles (flat, round, tall) — config selectable
+  - Pot color: grey/white/terracotta
+
+- [ ] **B-033** — Info panel widget
+  - Date display: `DD/MM TODAY IN NATURE`
+  - Nature fact: rotating from embedded database
+  - Border: horizontal line separator
+  - Styled with `ratatui` `Paragraph` + `Block`
+
+- [ ] **B-034** — Nature facts database
+  - Embed ~365 facts (one per day) as static data
+  - Seasonal relevance (spring facts in spring, etc.)
+  - Source: public domain nature almanacs
+  - Format: `Vec<(month, day, fact_text)>`
+
+- [ ] **B-035** — Config file support (TOML)
+  - `~/.config/bonsai-cli/config.toml`
+  - Settings: default mode, hemisphere, custom greeting, pot style
+  - `--config` flag to specify alt path
+  - Merge: CLI flags override config file
+
+**Deliverable:** Full TUI app with tree + pot + info panel. Config file. Clean exit.
+
+---
+
+## Iteration 4 — Animations
+
+**Goal:** Bring the tree to life. Leaf movement, growth animation, seasonal effects.
+
+### Issues
+
+- [ ] **B-040** — Animation loop architecture
+  - Tick-based event loop (configurable FPS, default 10)
+  - `enum Event { Tick, Key(KeyEvent), Resize(u16, u16) }`
+  - Animation state machine: `Growing | Idle | Transitioning`
+  - `--no-animation` skips to final state
+
+- [ ] **B-041** — Growth animation
+  - Tree grows from seed/sapling to full size over ~5 seconds
+  - Progressive L-system expansion (show iteration 1, 2, 3... n)
+  - Trunk draws first, then branches, then leaves fill in
+  - Satisfying "watching it grow" feeling
+
+- [ ] **B-042** — Leaf rustle animation
+  - Idle state: random leaf chars swap with neighbors
+  - ~2-3 swaps per tick, seed-controlled
+  - Subtle — shouldn't distract, should feel alive
+  - Wind direction parameter (left/right bias on swaps)
+
+- [ ] **B-043** — Falling leaves (autumn mode)
+  - Particles: leaf chars detach and fall
+  - Simple gravity + slight horizontal drift
+  - Accumulate on ground line
+  - Rate: 1-2 leaves per second
+
+- [ ] **B-044** — Blossom petal drift
+  - Similar to falling leaves but lighter, more horizontal
+  - Petals drift sideways more than down
+  - Occasional petal "burst" (3-5 at once)
+
+- [ ] **B-045** — Snow animation (winter mode)
+  - Snowflake chars (`.`, `*`, `+`) fall from top
+  - Random horizontal drift
+  - Accumulate on branches and ground
+  - Layer buildup over time
+
+- [ ] **B-046** — Seasonal transition animation
+  - When mode = season and time crosses season boundary
+  - Smooth color transition over ~30 seconds
+  - Leaves change color gradually (green → yellow → orange → fall off)
+  - Optional: triggered manually with `--transition` flag for demo
+
+**Deliverable:** Living, breathing bonsai. Growth, idle movement, mode-specific particle effects.
+
+---
+
+## Iteration 5 — Theme System & Generator
+
+**Goal:** Abstract bonsai into a theme. Build generator framework for future themes.
+
+### Issues
+
+- [ ] **B-050** — Define `Theme` trait
+  ```rust
+  trait Theme {
+      fn name(&self) -> &str;
+      fn generate(&self, seed: u64, size: (u16, u16)) -> Scene;
+      fn palettes(&self) -> HashMap<Mode, Palette>;
+      fn animations(&self) -> Vec<Box<dyn Animation>>;
+      fn info_content(&self, date: NaiveDate) -> InfoPanel;
+  }
+  ```
+  - `Scene` = grid of `Cell { char, color, layer }`
+  - `Animation` trait for pluggable effects
+
+- [ ] **B-051** — Refactor bonsai into `BonsaiTheme` implementing `Theme`
+  - Extract all bonsai-specific logic from core
+  - Core becomes theme-agnostic renderer
+  - Verify zero visual regression (snapshot tests)
+
+- [ ] **B-052** — Theme registry & loading
+  - `ThemeRegistry` maps name → Theme impl
+  - Built-in themes compiled in
+  - Future: dynamic loading via TOML/Lua (not now, just leave the door open)
+
+- [ ] **B-053** — Scene generator framework
+  - Base tools: grid drawing primitives (line, rect, filled area, text)
+  - Noise functions for natural variation (Perlin noise for terrain)
+  - Character mapping: angle → char lookup tables
+  - Reusable across themes
+
+- [ ] **B-054** — Design ECS-compatible data model
+  - Current `Scene` grid maps cleanly to future ECS:
+    - Entity = each visual element (leaf, branch segment, snowflake)
+    - Component = Position, Char, Color, Velocity, Lifetime
+    - System = RenderSystem, PhysicsSystem, AnimationSystem
+  - Document migration path in architecture doc
+  - Don't implement ECS yet — design structs so migration is data-reshape, not rewrite
+
+**Deliverable:** Theme trait defined. Bonsai is first theme. Generator framework ready for new themes.
+
+---
+
+## Iteration 6 — Polish, Distribution & Extras
+
+**Goal:** Ship-ready. Homebrew, AUR, GitHub releases. Nice extras.
+
+### Issues
+
+- [ ] **B-060** — Screenshot/export mode
+  - `--export <path.txt>` — dump ASCII (no color) to file
+  - `--export-ansi <path.ans>` — dump with ANSI codes
+  - `--export-png <path.png>` — render to image (optional, via `image` crate)
+
+- [ ] **B-061** — Interactive controls
+  - `r` = regenerate (new seed)
+  - `m` = cycle modes
+  - `t` = cycle themes
+  - `s` = show/hide info panel
+  - `g` = replay growth animation
+  - `?` = help overlay
+
+- [ ] **B-062** — GitHub Actions CI pipeline
+  - Matrix: `ubuntu-latest`, `macos-latest`, `windows-latest`
+  - Steps: `fmt --check`, `clippy`, `test`, `build --release`
+  - Cross-compilation via `cross` for ARM targets
+
+- [ ] **B-063** — Release automation
+  - `cargo-dist` or `release-plz` config
+  - Tag push → build matrix → GitHub Release with binaries
+  - Homebrew formula auto-generated
+  - `cargo install bonsai-cli` via crates.io publish
+
+- [ ] **B-064** — AUR package
+  - PKGBUILD for Arch Linux
+  - Binary and source variants
+
+- [ ] **B-065** — README with GIF demo
+  - Record terminal session with `vhs` (Charmbracelet tool)
+  - GIF showing growth animation + mode switching
+  - Installation instructions for all platforms
+  - Badge: CI status, crates.io version, license
+
+- [ ] **B-066** — Optional weather integration
+  - `--weather` flag, fetches from wttr.in (no API key needed)
+  - Display temp + condition in info panel
+  - Influence mode: rainy → add rain animation, sunny → brighter palette
+
+- [ ] **B-067** — Moon phase display
+  - Calculate from date (algorithmic, no API)
+  - Small ASCII moon in info panel corner
+  - Phase-appropriate emoji or ASCII art
+
+**Deliverable:** Published on crates.io + homebrew. CI green. README with demo GIF.
+
+---
+
+## Future Iterations (Backlog, Unprioritized)
+
+- [ ] **B-100** — Japanese temple theme
+- [ ] **B-101** — Mountain landscape theme
+- [ ] **B-102** — Zen garden theme (raked sand + stones)
+- [ ] **B-103** — Torii gate theme
+- [ ] **B-104** — Go language port (parallel impl)
+- [ ] **B-105** — Plugin system (Lua/WASM for custom themes)
+- [ ] **B-106** — ECS migration (when animation complexity demands it)
+- [ ] **B-107** — Network mode (share trees via URL/seed)
+- [ ] **B-108** — Screensaver mode (cycle themes/seeds endlessly)
+- [ ] **B-109** — Sound integration (terminal bell patterns for wind/rain — experimental)
+- [ ] **B-110** — Pomodoro timer integration (tree grows during focus session)
+
+---
+
+## Tracking
+
+| Iteration | Status | Target |
+|-----------|--------|--------|
+| 0 — Scaffold | Not started | Week 1 |
+| 1 — L-System | Not started | Week 2-3 |
+| 2 — Colors | Not started | Week 3-4 |
+| 3 — TUI | Not started | Week 4-5 |
+| 4 — Animations | Not started | Week 6-7 |
+| 5 — Themes | Not started | Week 8-9 |
+| 6 — Polish | Not started | Week 10-11 |
