@@ -1,7 +1,11 @@
 mod color;
+mod tree;
+
+use crossterm::terminal::size;
 
 fn main() {
-    println!("Hello, bonsai!");
+    let (width, height) = size().unwrap_or((80, 24));
+    print!("{}", tree::render(width, height));
 }
 
 #[cfg(test)]
