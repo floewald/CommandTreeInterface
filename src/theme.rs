@@ -5,10 +5,9 @@ use crate::turtle::{Grid, TurtleConfig};
 // ---------------------------------------------------------------------------
 // Scene — the output contract between a Theme and the renderer.
 //
-// ECS migration path (B-054): each non-None cell here maps to an Entity with
-// Position, Char, Color, and Layer components. A future RenderSystem reads
-// the entity store and writes to the output buffer. Migration = data reshape,
-// not a code rewrite — the Scene grid becomes a component table.
+// ECS migration path (B-054): each non-None cell maps to an Entity with
+// Position, Char, Color, and Layer components. A RenderSystem reads the
+// entity store and writes to the output buffer. Migration = data reshape.
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -20,13 +19,11 @@ pub enum Layer {
 
 #[derive(Clone)]
 pub struct SceneCell {
-    /// Final character to display (for non-leaves) or base character (for leaves,
-    /// which may be animated by the renderer via `variant_idx`).
+    /// Display character. For leaves this is the base; renderer may animate.
     pub ch: char,
-    /// Foreground RGB colour.
     pub fg: (u8, u8, u8),
     pub layer: Layer,
-    /// Index into `Theme::leaf_chars()` used for animation cycling.
+    /// Position in `Theme::leaf_chars()` — used for rustle animation cycling.
     /// Zero for non-leaf cells.
     pub variant_idx: usize,
 }
@@ -54,11 +51,25 @@ impl Scene {
 }
 
 // ---------------------------------------------------------------------------
+// Decoration — pot and ground below the tree.
+// Owned by the theme so each theme controls its own visual identity.
+// ---------------------------------------------------------------------------
+
+pub struct Decoration {
+    /// Lines of ASCII art for the pot/base, bottom-aligned under the tree.
+    pub pot_lines: &'static [&'static str],
+    pub pot_color: (u8, u8, u8),
+    /// Characters tiled across ground rows.
+    pub ground_chars: &'static [char],
+    /// One RGB entry per ground row (top to bottom).
+    pub ground_colors: &'static [(u8, u8, u8)],
+}
+
+// ---------------------------------------------------------------------------
 // Theme trait
 // ---------------------------------------------------------------------------
 
 pub trait Theme: Send + Sync {
-    #[allow(dead_code)]
     fn name(&self) -> &str;
 
     /// The L-system used to generate this theme's tree structure.
@@ -67,10 +78,19 @@ pub trait Theme: Send + Sync {
     /// Turtle configuration for a given tree height in terminal rows.
     fn turtle_config(&self, tree_height: usize) -> TurtleConfig;
 
-    /// Characters cycled during the leaf-rustle animation.
+    /// Characters cycled during leaf-rustle animation.
     fn leaf_chars(&self) -> &'static [char];
 
-    /// Convert a raw turtle Grid into a fully styled Scene.
-    /// `seed` is forwarded for scatter RNG so the result is deterministic.
+    /// Convert a turtle Grid into a fully styled Scene.
+    /// `seed` is forwarded for scatter RNG determinism.
     fn render_grid(&self, grid: &Grid, seed: u64, mode: &Mode) -> Scene;
+
+    /// Pot, ground, and any other below-tree decoration.
+    fn decoration(&self) -> Decoration;
+
+    /// Rotating daily fact shown in the info panel.
+    fn info_fact(&self) -> &'static str;
+
+    /// Header text shown alongside the date in the info panel border.
+    fn info_title(&self) -> &'static str;
 }

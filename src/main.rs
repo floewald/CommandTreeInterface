@@ -33,8 +33,11 @@ fn main() {
         };
         print!("{}", tree::render(width, height, seed, args.mode, depth));
     } else {
-        // Resolve theme from --theme flag. "bonsai" is the only built-in for now.
-        let theme: Box<dyn theme::Theme> = Box::new(themes::BonsaiTheme);
+        // Map CLI --theme arg to the concrete theme type.
+        // When new themes are added, extend this match.
+        let theme: Box<dyn theme::Theme> = match args.theme {
+            cli::Theme::Bonsai => Box::new(themes::BonsaiTheme),
+        };
         if let Err(e) = tui::run(seed, args.mode, theme) {
             eprintln!("bonsai-cli: {e}");
             std::process::exit(1);

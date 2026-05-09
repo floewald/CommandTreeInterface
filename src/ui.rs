@@ -8,18 +8,11 @@ use ratatui::{
 
 use crate::app::App;
 use crate::theme::Layer;
-use crate::tree::{day_and_month_today, nature_fact_today};
+use crate::tree::day_and_month_today;
 use crate::turtle::interpret;
 
 const POT_HEIGHT: usize = 4;
 const GROUND_HEIGHT: usize = 2;
-
-const POT_ART: [&str; 4] = [
-    "\\________.-./|||.________/",
-    " \\          ~           /",
-    "  \\____________________/",
-    "   ─                  ─",
-];
 
 pub fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
@@ -40,7 +33,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
 
     let tree_text = build_tree_text(app, area.width, tree_area_height);
     frame.render_widget(Paragraph::new(tree_text), chunks[0]);
-    frame.render_widget(build_info_panel(), chunks[1]);
+    frame.render_widget(build_info_panel(app), chunks[1]);
 }
 
 fn build_tree_text(app: &App, width: u16, height: u16) -> Text<'static> {
@@ -54,10 +47,11 @@ fn build_tree_text(app: &App, width: u16, height: u16) -> Text<'static> {
 
     let h_offset = (width as usize).saturating_sub(tree_w) / 2;
 
+    let dec = app.theme.decoration();
     let mut lines: Vec<Line<'static>> = Vec::new();
     lines.extend(scene_to_lines(&scene, h_offset, app));
-    lines.extend(pot_lines(width as usize));
-    lines.extend(ground_lines(width as usize));
+    lines.extend(pot_lines(width as usize, dec.pot_lines, dec.pot_color));
+    lines.extend(ground_lines(width as usize, dec.ground_chars, dec.ground_colors));
 
     Text::from(lines)
 }
@@ -81,12 +75,10 @@ fn scene_to_lines(
                 None => Span::raw(" "),
                 Some(cell) => {
                     let ch = if cell.layer == Layer::Leaf && app.is_idle() {
-                        // Rustle: drift char index slowly via tick + position offset.
                         let jitter = (app.tick / 20)
                             .wrapping_add(row as u64 * 7)
                             .wrapping_add(col as u64 * 13) as usize;
-                        leaf_chars
-                            [(cell.variant_idx.wrapping_add(jitter)) % leaf_chars.len()]
+                        leaf_chars[(cell.variant_idx.wrapping_add(jitter)) % leaf_chars.len()]
                     } else {
                         cell.ch
                     };
@@ -101,41 +93,46 @@ fn scene_to_lines(
     lines
 }
 
-fn pot_lines(width: usize) -> Vec<Line<'static>> {
-    let pot_max = POT_ART[0].chars().count();
+fn pot_lines(
+    width: usize,
+    art: &'static [&'static str],
+    color: (u8, u8, u8),
+) -> Vec<Line<'static>> {
+    let pot_max = art.first().map(|l| l.chars().count()).unwrap_or(0);
     let pad = " ".repeat(width.saturating_sub(pot_max) / 2);
-    let style = Style::default().fg(Color::Rgb(120, 120, 120));
+    let style = Style::default().fg(Color::Rgb(color.0, color.1, color.2));
 
-    POT_ART
-        .iter()
-        .map(|art| {
+    art.iter()
+        .map(|line| {
             Line::from(vec![
                 Span::raw(pad.clone()),
-                Span::styled(art.to_string(), style),
+                Span::styled(line.to_string(), style),
             ])
         })
         .collect()
 }
 
-fn ground_lines(width: usize) -> Vec<Line<'static>> {
-    const CHARS: [char; 7] = [',', '.', '~', '.', ',', '~', ','];
-    let ground: String = (0..width).map(|i| CHARS[i % CHARS.len()]).collect();
-    vec![
-        Line::from(Span::styled(
-            ground.clone(),
-            Style::default().fg(Color::Rgb(60, 100, 30)),
-        )),
-        Line::from(Span::styled(
-            ground,
-            Style::default().fg(Color::Rgb(90, 65, 25)),
-        )),
-    ]
+fn ground_lines(
+    width: usize,
+    chars: &'static [char],
+    colors: &'static [(u8, u8, u8)],
+) -> Vec<Line<'static>> {
+    let ground: String = (0..width).map(|i| chars[i % chars.len()]).collect();
+    colors
+        .iter()
+        .map(|&(r, g, b)| {
+            Line::from(Span::styled(
+                ground.clone(),
+                Style::default().fg(Color::Rgb(r, g, b)),
+            ))
+        })
+        .collect()
 }
 
-fn build_info_panel<'a>() -> Paragraph<'a> {
+fn build_info_panel<'a>(app: &App) -> Paragraph<'a> {
     let (day, month) = day_and_month_today();
-    let fact = nature_fact_today();
-    let title = format!(" {:02}/{:02} TODAY IN NATURE ", day, month);
+    let fact = app.theme.info_fact();
+    let title = format!(" {:02}/{:02} {} ", day, month, app.theme.info_title());
 
     Paragraph::new(Text::from(Line::from(Span::styled(
         fact,

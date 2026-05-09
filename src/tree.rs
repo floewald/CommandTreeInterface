@@ -51,13 +51,19 @@ pub fn day_and_month_today() -> (u32, u32) {
     (day, month)
 }
 
-pub fn nature_fact_today() -> &'static str {
+/// 0-indexed day of year (0–364), used for fact rotation.
+pub fn day_of_year_today() -> usize {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    let day_of_year = ((secs / 86400) % 365) as usize;
-    NATURE_FACTS[day_of_year % NATURE_FACTS.len()]
+    ((secs / 86400) % 365) as usize
+}
+
+/// Delegates to BonsaiTheme so the fact list has a single source of truth.
+pub fn nature_fact_today() -> &'static str {
+    use crate::theme::Theme;
+    crate::themes::BonsaiTheme.info_fact()
 }
 
 /// Compute a leaf scatter overlay for a grid: each Leaf cell sprays neighbouring
@@ -324,48 +330,7 @@ fn build_info_panel(term_width: u16) -> String {
     format!("{g}┌{top}┐\n{g}│ {wc}{fact_padded}{g} │\n{g}└{bottom}┘{r}")
 }
 
-pub static NATURE_FACTS: &[&str] = &[
-    "Bonsai cultivation began in China over 1,000 years ago.",
-    "A single oak tree can support over 500 species of insects.",
-    "Cherry blossoms bloom for only one to two weeks each spring.",
-    "Bamboo is the fastest-growing plant — up to 91 cm per day.",
-    "The oldest known bonsai tree is over 1,000 years old.",
-    "Moss grows on north-facing surfaces in the northern hemisphere.",
-    "Honeysuckle berries start ripening in late summer.",
-    "Maple leaves change color as chlorophyll breaks down in autumn.",
-    "Pine trees release resin as a defense against bark beetles.",
-    "Mistletoe is a parasitic plant that grows on tree branches.",
-    "Ferns are among the oldest plant species, predating dinosaurs.",
-    "Willows were used in traditional medicine for pain relief.",
-    "Sakura petals are edible and used in Japanese sweets.",
-    "The ginkgo tree has survived unchanged for 270 million years.",
-    "Autumn leaves fall after a layer of cells severs them from branches.",
-    "Mycelium networks let trees share nutrients underground.",
-    "Birch sap flows in early spring before the leaves emerge.",
-    "Acorns take 18 months to mature on English oaks.",
-    "A mature beech tree transpires 400 litres of water a day.",
-    "Cork oak bark regrows after harvesting without harming the tree.",
-    "Japanese maples have more leaf varieties than any other tree genus.",
-    "The baobab can store tens of thousands of litres of water in its trunk.",
-    "Conifers keep their needles green through winter via antifreeze proteins.",
-    "Redwood trees draw moisture from coastal fog through their needles.",
-    "The rowan berry turns bright red exactly when migrating birds arrive.",
-    "Holly berries are poisonous to humans but essential winter food for thrushes.",
-    "Snowdrops produce glycoproteins that act as natural antifreeze.",
-    "Magnolias evolved before bees — they are pollinated by beetles.",
-    "Autumn is the best time to plant deciduous trees: roots grow while tops rest.",
-    "The weeping willow's drooping shape helps shed heavy snow loads.",
-    "Ice crystals form inside plant cells to puncture them — antifreeze prevents this.",
-    "Winter jasmine flowers before its leaves appear, in January.",
-    "The Norway spruce is the traditional Christmas tree species.",
-    "Frost hollows form where cold air collects in valleys — plants there must tolerate extremes.",
-    "Spring ephemerals like wood anemone race to flower before the canopy closes.",
-    "Sap rises in maples when day temperatures warm but nights stay below freezing.",
-    "Elder flowers appear in June; berries in September on the same plant.",
-    "The horse chestnut's sticky buds protect new leaves through winter.",
-    "Hornbeam wood is so hard it was used for mill wheels and butchers' blocks.",
-    "Bluebell bulbs contain a starch that medieval bookbinders used as glue.",
-];
+// NATURE_FACTS lives in themes/bonsai.rs — single source of truth.
 
 #[cfg(test)]
 mod tests {

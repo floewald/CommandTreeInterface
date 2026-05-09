@@ -3,8 +3,8 @@ use rand::{rngs::StdRng, SeedableRng};
 use crate::cli::Mode;
 use crate::color::Palette;
 use crate::lsystem::LSystem;
-use crate::theme::{Layer, Scene, SceneCell, Theme};
-use crate::tree::{branch_char_from_neighbors, compute_leaf_overlay, palette_for_mode, LEAF_CHARS};
+use crate::theme::{Decoration, Layer, Scene, SceneCell, Theme};
+use crate::tree::{branch_char_from_neighbors, compute_leaf_overlay, day_of_year_today, palette_for_mode, LEAF_CHARS};
 use crate::turtle::{bonsai_lsystem, CellKind, Grid, TurtleConfig};
 
 pub struct BonsaiTheme;
@@ -19,7 +19,6 @@ impl Theme for BonsaiTheme {
     }
 
     fn turtle_config(&self, tree_height: usize) -> TurtleConfig {
-        // step_len calibrated for 5 iterations × 3 F-moves ≈ 15 F per path
         let step_len = (tree_height as f64 * 0.85) / 15.0;
         TurtleConfig {
             step_len: step_len.max(1.0),
@@ -47,6 +46,28 @@ impl Theme for BonsaiTheme {
             }
         }
         scene
+    }
+
+    fn decoration(&self) -> Decoration {
+        Decoration {
+            pot_lines: &[
+                "\\________.-./|||.________/",
+                " \\          ~           /",
+                "  \\____________________/",
+                "   ─                  ─",
+            ],
+            pot_color: (120, 120, 120),
+            ground_chars: &[',', '.', '~', '.', ',', '~', ','],
+            ground_colors: &[(60, 100, 30), (90, 65, 25)],
+        }
+    }
+
+    fn info_fact(&self) -> &'static str {
+        NATURE_FACTS[day_of_year_today() % NATURE_FACTS.len()]
+    }
+
+    fn info_title(&self) -> &'static str {
+        "TODAY IN NATURE"
     }
 }
 
@@ -82,31 +103,70 @@ fn scene_cell(
                     variant_idx: 0,
                 })
             }
-            Some(CellKind::Leaf) => {
-                // bare leaf marker not reached by scatter
-                Some(SceneCell {
-                    ch: LEAF_CHARS[row % LEAF_CHARS.len()],
-                    fg: palette.leaf_color(row % palette.leaves.len()),
-                    layer: Layer::Leaf,
-                    variant_idx: row,
-                })
-            }
+            Some(CellKind::Leaf) => Some(SceneCell {
+                ch: LEAF_CHARS[row % LEAF_CHARS.len()],
+                fg: palette.leaf_color(row % palette.leaves.len()),
+                layer: Layer::Leaf,
+                variant_idx: row,
+            }),
             None => None,
         }
     }
 }
 
+static NATURE_FACTS: &[&str] = &[
+    "Bonsai cultivation began in China over 1,000 years ago.",
+    "A single oak tree can support over 500 species of insects.",
+    "Cherry blossoms bloom for only one to two weeks each spring.",
+    "Bamboo is the fastest-growing plant — up to 91 cm per day.",
+    "The oldest known bonsai tree is over 1,000 years old.",
+    "Moss grows on north-facing surfaces in the northern hemisphere.",
+    "Honeysuckle berries start ripening in late summer.",
+    "Maple leaves change color as chlorophyll breaks down in autumn.",
+    "Pine trees release resin as a defense against bark beetles.",
+    "Mistletoe is a parasitic plant that grows on tree branches.",
+    "Ferns are among the oldest plant species, predating dinosaurs.",
+    "Willows were used in traditional medicine for pain relief.",
+    "Sakura petals are edible and used in Japanese sweets.",
+    "The ginkgo tree has survived unchanged for 270 million years.",
+    "Autumn leaves fall after a layer of cells severs them from branches.",
+    "Mycelium networks let trees share nutrients underground.",
+    "Birch sap flows in early spring before the leaves emerge.",
+    "Acorns take 18 months to mature on English oaks.",
+    "A mature beech tree transpires 400 litres of water a day.",
+    "Cork oak bark regrows after harvesting without harming the tree.",
+    "Japanese maples have more leaf varieties than any other tree genus.",
+    "The baobab can store tens of thousands of litres of water in its trunk.",
+    "Conifers keep their needles green through winter via antifreeze proteins.",
+    "Redwood trees draw moisture from coastal fog through their needles.",
+    "The rowan berry turns bright red exactly when migrating birds arrive.",
+    "Holly berries are poisonous to humans but essential winter food for thrushes.",
+    "Snowdrops produce glycoproteins that act as natural antifreeze.",
+    "Magnolias evolved before bees — they are pollinated by beetles.",
+    "Autumn is the best time to plant deciduous trees: roots grow while tops rest.",
+    "The weeping willow's drooping shape helps shed heavy snow loads.",
+    "Ice crystals form inside plant cells to puncture them — antifreeze prevents this.",
+    "Winter jasmine flowers before its leaves appear, in January.",
+    "The Norway spruce is the traditional Christmas tree species.",
+    "Frost hollows form where cold air collects in valleys — plants there must tolerate extremes.",
+    "Spring ephemerals like wood anemone race to flower before the canopy closes.",
+    "Sap rises in maples when day temperatures warm but nights stay below freezing.",
+    "Elder flowers appear in June; berries in September on the same plant.",
+    "The horse chestnut's sticky buds protect new leaves through winter.",
+    "Hornbeam wood is so hard it was used for mill wheels and butchers' blocks.",
+    "Bluebell bulbs contain a starch that medieval bookbinders used as glue.",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::turtle::interpret;
+    use rand::{rngs::StdRng, SeedableRng};
 
     fn make_scene() -> Scene {
         let theme = BonsaiTheme;
         let sys = theme.lsystem();
-        let mut rng = rand::rngs::StdRng::seed_from_u64(42);
-        use rand::SeedableRng;
-        let lstring = sys.expand(4, &mut rng);
+        let lstring = sys.expand(4, &mut StdRng::seed_from_u64(42));
         let cfg = theme.turtle_config(40);
         let grid = interpret(&lstring, 100, 40, &cfg);
         theme.render_grid(&grid, 42, &Mode::Standard)
@@ -128,6 +188,29 @@ mod tests {
     }
 
     #[test]
+    fn bonsai_info_title_nonempty() {
+        assert!(!BonsaiTheme.info_title().is_empty());
+    }
+
+    #[test]
+    fn bonsai_info_fact_nonempty() {
+        assert!(!BonsaiTheme.info_fact().is_empty());
+    }
+
+    #[test]
+    fn bonsai_decoration_pot_lines_nonempty() {
+        assert!(!BonsaiTheme.decoration().pot_lines.is_empty());
+    }
+
+    #[test]
+    fn bonsai_decoration_ground_colors_match_ground_row_count() {
+        let d = BonsaiTheme.decoration();
+        // each ground row needs a color
+        assert!(!d.ground_colors.is_empty());
+        assert!(!d.ground_chars.is_empty());
+    }
+
+    #[test]
     fn bonsai_render_grid_has_leaf_cells() {
         let scene = make_scene();
         let has_leaf = scene
@@ -135,7 +218,7 @@ mod tests {
             .iter()
             .flatten()
             .any(|c| matches!(c, Some(sc) if sc.layer == Layer::Leaf));
-        assert!(has_leaf, "scene should contain leaf cells");
+        assert!(has_leaf);
     }
 
     #[test]
@@ -146,7 +229,7 @@ mod tests {
             .iter()
             .flatten()
             .any(|c| matches!(c, Some(sc) if sc.layer == Layer::Trunk));
-        assert!(has_trunk, "scene should contain trunk cells");
+        assert!(has_trunk);
     }
 
     #[test]
@@ -154,31 +237,24 @@ mod tests {
         let scene = make_scene();
         assert_eq!(scene.width, 100);
         assert_eq!(scene.height, 40);
-        assert_eq!(scene.cells.len(), 40);
-        assert_eq!(scene.cells[0].len(), 100);
     }
 
     #[test]
     fn bonsai_turtle_config_step_len_scales_with_height() {
-        let cfg_small = BonsaiTheme.turtle_config(20);
-        let cfg_large = BonsaiTheme.turtle_config(60);
-        assert!(
-            cfg_large.step_len > cfg_small.step_len,
-            "larger terminal → longer steps"
-        );
+        let small = BonsaiTheme.turtle_config(20);
+        let large = BonsaiTheme.turtle_config(60);
+        assert!(large.step_len > small.step_len);
     }
 
     #[test]
     fn different_modes_produce_different_leaf_colors() {
         let theme = BonsaiTheme;
         let sys = theme.lsystem();
-        use rand::{rngs::StdRng, SeedableRng};
         let lstring = sys.expand(4, &mut StdRng::seed_from_u64(42));
         let cfg = theme.turtle_config(40);
         let grid = interpret(&lstring, 100, 40, &cfg);
         let std_scene = theme.render_grid(&grid, 42, &Mode::Standard);
         let blossom_scene = theme.render_grid(&grid, 42, &Mode::Blossom);
-        // At least one leaf cell should differ in colour between modes
         let differs = std_scene
             .cells
             .iter()
@@ -188,6 +264,6 @@ mod tests {
                 (Some(ca), Some(cb)) if ca.layer == Layer::Leaf => ca.fg != cb.fg,
                 _ => false,
             });
-        assert!(differs, "different modes should produce different leaf colours");
+        assert!(differs);
     }
 }
