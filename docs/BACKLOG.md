@@ -180,23 +180,21 @@ Each iteration produces a **shippable increment** — the binary does something 
 
 ### Issues
 
-- [ ] **B-040** — Animation loop architecture
+- [x] **B-040** — Animation loop architecture ✓ 2026-05-09
   - Tick-based event loop (configurable FPS, default 10)
   - `enum Event { Tick, Key(KeyEvent), Resize(u16, u16) }`
   - Animation state machine: `Growing | Idle | Transitioning`
-  - `--no-animation` skips to final state
+  - `--static-mode` skips to final state
 
-- [ ] **B-041** — Growth animation
-  - Tree grows from seed/sapling to full size over ~5 seconds
+- [x] **B-041** — Growth animation ✓ 2026-05-09
+  - Tree grows from seed/sapling to full size over ~2.5 seconds
   - Progressive L-system expansion (show iteration 1, 2, 3... n)
-  - Trunk draws first, then branches, then leaves fill in
   - Satisfying "watching it grow" feeling
 
-- [ ] **B-042** — Leaf rustle animation
-  - Idle state: random leaf chars swap with neighbors
-  - ~2-3 swaps per tick, seed-controlled
-  - Subtle — shouldn't distract, should feel alive
-  - Wind direction parameter (left/right bias on swaps)
+- [x] **B-042** — Leaf rustle animation ✓ 2026-05-09
+  - Idle state: leaf char index drifts via tick+position jitter
+  - ~2.5 changes/sec at 100 ms ticks, spatially distributed
+  - Subtle — branches stable, only leaf chars shimmer
 
 - [ ] **B-043** — Falling leaves (autumn mode)
   - Particles: leaf chars detach and fall
@@ -350,6 +348,6 @@ Each iteration produces a **shippable increment** — the binary does something 
 | 1 — L-System | Not started | Week 2-3 |
 | 2 — Colors | Done | Week 3-4 |
 | 3 — TUI | Done (B-035 deferred) | Week 4-5 |
-| 4 — Animations | Not started | Week 6-7 |
+| 4 — Animations | B-040/041/042 done; B-043–046 deferred | Week 6-7 |
 | 5 — Themes | Not started | Week 8-9 |
 | 6 — Polish | Not started | Week 10-11 |

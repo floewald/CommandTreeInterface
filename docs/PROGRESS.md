@@ -246,6 +246,60 @@ Never call `SystemTime::now()` inside tests you want to be deterministic. Inject
 
 ---
 
+---
+
+## Iteration 4 — Animations (B-040 / B-041 / B-042)
+
+### B-040 — Animation loop architecture
+**Status:** Done
+**Completed:** 2026-05-09
+
+#### Approach
+- `App` struct (src/app.rs): owns seed, mode, tick counter, growth_step, phase (Growing | Idle), pre-computed lstrings.
+- Tick rate: 100 ms. `tui.rs` event loop calls `app.on_tick()` after each frame.
+- `on_tick()` advances growth_step every GROWTH_TICKS_PER_STEP (5 ticks = 0.5 s), transitions to Idle after MAX_ITER steps.
+- `--static-mode` bypasses the TUI entirely — renders one frame to stdout.
+
+#### Attempts & Failures
+- Placing `App` in `tui.rs` and importing it from `ui.rs` caused a perceived circular import concern (tui→ui, ui→tui). Resolved by extracting `App` to `app.rs` — both `tui` and `ui` import from `app`, no cycle.
+
+#### Learned
+**Module extraction for shared state**: When two modules (event loop + renderer) both need the same state type, extracting that type to a third module is the cleanest solution. It makes the dependency graph a DAG: app ← tui, app ← ui. The alternative (passing the state as a primitive tuple) loses type safety.
+
+---
+
+### B-041 — Growth animation
+**Status:** Done
+**Completed:** 2026-05-09
+
+#### Approach
+- Pre-compute lstrings for L-system iterations 1–5 in `App::new()`. Each expansion uses `StdRng::seed_from_u64(seed)` with a fresh rng per step — deterministic and independent.
+- `ui.rs` calls `app.current_lstring()` to get the lstring for the current growth step.
+- Grid interpretation + rendering is unchanged — same turtle code runs at each step with the same step_len calibrated for step 5. At earlier steps, the tree is physically smaller (fewer F moves). Visual effect: tree grows from a tiny sprout to full size over ~2.5 s.
+
+#### Learned
+**Why fresh rng per step works**: `expand(i, rng)` with `seed_from_u64(seed)` produces the same first `i` expansion steps regardless of the target iteration. So lstrings[2] is a natural extension of lstrings[1] — the growth feels continuous, not like a jump between unrelated trees.
+
+---
+
+### B-042 — Leaf rustle
+**Status:** Done
+**Completed:** 2026-05-09
+
+#### Approach
+- Scatter positions fixed (same seed → same overlay), only char selection drifts.
+- Jitter formula: `(tick / 4 + row * 7 + col * 13) % LEAF_CHARS.len()`. Applied only in Idle phase — no rustle during growth.
+- Dividing tick by 4 slows the shimmer to ~2.5 visible changes/sec.
+
+#### Fix also included: Pot visibility bug
+- Root cause: `tree_h = height` filled the full widget with the grid, leaving no room for the 4 pot + 2 ground lines — they overflowed and were clipped.
+- Fix: `tree_h = height - POT_HEIGHT - GROUND_HEIGHT` reserves 6 rows at the bottom of the tree widget before computing the grid height.
+
+#### Learned
+**Stable positions, drifting chars**: Separating leaf scatter positions (computed once, fixed) from leaf character identity (jittered per tick) gives the best "alive without jittery" feel. If positions also changed, the canopy would look like it's being reshuffled every tick.
+
+---
+
 ## Open Questions / Assumptions to Resolve
 
 Track unresolved questions that could cause rework if wrong.

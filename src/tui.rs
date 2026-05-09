@@ -8,37 +8,40 @@ use ratatui::crossterm::{
 };
 use ratatui::{backend::CrosstermBackend, Terminal};
 
-use crate::{cli::Mode, ui};
+use crate::{app::App, cli::Mode, ui};
+
+const TICK_MS: u64 = 100;
 
 pub fn run(seed: u64, mode: Mode) -> Result<(), Box<dyn std::error::Error>> {
     let mut terminal = setup()?;
-    let result = event_loop(&mut terminal, seed, &mode);
+    let mut app = App::new(seed, mode);
+    let result = event_loop(&mut terminal, &mut app);
     teardown(terminal)?;
     result
 }
 
 fn event_loop(
     terminal: &mut Terminal<CrosstermBackend<Stdout>>,
-    seed: u64,
-    mode: &Mode,
+    app: &mut App,
 ) -> Result<(), Box<dyn std::error::Error>> {
     loop {
-        terminal.draw(|frame| ui::draw(frame, seed, mode))?;
+        terminal.draw(|frame| ui::draw(frame, app))?;
 
-        if event::poll(Duration::from_millis(200))? {
+        if event::poll(Duration::from_millis(TICK_MS))? {
             match event::read()? {
                 Event::Key(key) => {
-                    let quit = key.code == KeyCode::Char('q');
                     let ctrl_c = key.code == KeyCode::Char('c')
                         && key.modifiers.contains(KeyModifiers::CONTROL);
-                    if quit || ctrl_c {
+                    if key.code == KeyCode::Char('q') || ctrl_c {
                         return Ok(());
                     }
                 }
-                Event::Resize(..) => {} // ratatui redraws on next tick automatically
+                Event::Resize(..) => {}
                 _ => {}
             }
         }
+
+        app.on_tick();
     }
 }
 
@@ -50,7 +53,9 @@ fn setup() -> Result<Terminal<CrosstermBackend<Stdout>>, Box<dyn std::error::Err
     Ok(Terminal::new(backend)?)
 }
 
-fn teardown(mut terminal: Terminal<CrosstermBackend<Stdout>>) -> Result<(), Box<dyn std::error::Error>> {
+fn teardown(
+    mut terminal: Terminal<CrosstermBackend<Stdout>>,
+) -> Result<(), Box<dyn std::error::Error>> {
     disable_raw_mode()?;
     execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
     Ok(())
