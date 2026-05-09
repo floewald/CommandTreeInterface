@@ -18,7 +18,7 @@ const POT_ART: [&str; 4] = [
     "\\________.-./|||.________/",
     " \\          ~           /",
     "  \\____________________/",
-    "   ─────────────────",
+    "   ─                  ─",
 ];
 
 pub fn draw(frame: &mut Frame, app: &App) {
@@ -147,7 +147,7 @@ fn build_info_panel<'a>() -> Paragraph<'a> {
             .border_style(Style::default().fg(Color::Rgb(74, 154, 58)))
             .title(Span::styled(
                 title,
-                Style::default().fg(Color::Rgb(180, 180, 60)),
+                Style::default().fg(Color::Rgb(74, 154, 58)),
             )),
     )
 }
