@@ -269,7 +269,7 @@ fn build_pot() -> Vec<String> {
     let lines = [
         "\\________.-./|||.________/",
         " \\          ~           /",
-        "  \\___________________/",
+        "  \\____________________/",
         "   ─────────────────",
     ];
     lines
@@ -307,17 +307,14 @@ fn build_info_panel(width: u16) -> String {
     let header = format!("{:02}/{:02} TODAY IN NATURE", day, month);
     let border = "─".repeat(width as usize - 2);
 
+    let g = ansi_fg(74, 154, 58);   // green — reapplied after every text reset
+    let y = ansi_fg(180, 180, 60);
+    let w = ansi_fg(200, 200, 200);
+    let r = ansi_reset();
+
+    // Each │ is explicitly preceded by {g} so text resets don't bleed into borders.
     format!(
-        "{}┌{}┐\n│ {}{}{} │\n│ {}{}{} │\n└{}┘",
-        ansi_fg(74, 154, 58),
-        border,
-        ansi_fg(180, 180, 60),
-        header,
-        ansi_reset(),
-        ansi_fg(200, 200, 200),
-        fact,
-        ansi_reset(),
-        border,
+        "{g}┌{border}┐\n{g}│ {y}{header}{g} │\n{g}│ {w}{fact}{g} │\n{g}└{border}┘{r}",
     )
 }
 

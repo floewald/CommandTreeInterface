@@ -104,7 +104,7 @@ fn cell_span(
         // Leaf rustle: in Idle phase, slowly drift the char index using tick + position.
         // Dividing tick by 4 slows the shimmer to ~2.5 changes/sec at 100 ms ticks.
         let jitter = if app.is_idle() {
-            (app.tick / 4)
+            (app.tick / 20)
                 .wrapping_add(row as u64 * 7)
                 .wrapping_add(col as u64 * 13) as usize
         } else {
@@ -140,7 +140,7 @@ fn pot_lines(width: usize) -> Vec<Line<'static>> {
     const POT_ART: [&str; 4] = [
         "\\________.-./|||.________/",
         " \\          ~           /",
-        "  \\___________________/",
+        "  \\____________________/",
         "   ─────────────────",
     ];
     let pot_max = POT_ART[0].chars().count();
