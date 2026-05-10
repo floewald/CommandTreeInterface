@@ -1,8 +1,8 @@
 use ratatui::{
-    layout::{Constraint, Layout},
-    style::{Color, Style},
+    layout::{Constraint, Layout, Rect},
+    style::{Color, Modifier, Style},
     text::{Line, Span, Text},
-    widgets::{Block, Borders, Paragraph},
+    widgets::{Block, Borders, Clear, Paragraph},
     Frame,
 };
 
@@ -22,7 +22,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         area,
     );
 
-    let info_height = 3u16;
+    let info_height: u16 = if app.show_info { 3 } else { 0 };
     let tree_area_height = area.height.saturating_sub(info_height);
 
     let chunks = Layout::vertical([
@@ -31,9 +31,15 @@ pub fn draw(frame: &mut Frame, app: &App) {
     ])
     .split(area);
 
-    let tree_text = build_tree_text(app, area.width, tree_area_height);
-    frame.render_widget(Paragraph::new(tree_text), chunks[0]);
-    frame.render_widget(build_info_panel(app), chunks[1]);
+    frame.render_widget(Paragraph::new(build_tree_text(app, area.width, tree_area_height)), chunks[0]);
+
+    if app.show_info {
+        frame.render_widget(build_info_panel(app), chunks[1]);
+    }
+
+    if app.show_help {
+        draw_help_overlay(frame, area);
+    }
 }
 
 fn build_tree_text(app: &App, width: u16, height: u16) -> Text<'static> {
@@ -46,8 +52,8 @@ fn build_tree_text(app: &App, width: u16, height: u16) -> Text<'static> {
     let scene = app.theme.render_grid(&grid, app.seed, &app.mode);
 
     let h_offset = (width as usize).saturating_sub(tree_w) / 2;
-
     let dec = app.theme.decoration();
+
     let mut lines: Vec<Line<'static>> = Vec::new();
     lines.extend(scene_to_lines(&scene, h_offset, app));
     lines.extend(pot_lines(width as usize, dec.pot_lines, dec.pot_color));
@@ -147,4 +153,52 @@ fn build_info_panel<'a>(app: &App) -> Paragraph<'a> {
                 Style::default().fg(Color::Rgb(74, 154, 58)),
             )),
     )
+}
+
+fn draw_help_overlay(frame: &mut Frame, area: Rect) {
+    const LINES: &[(&str, &str)] = &[
+        ("r", "new tree  (random seed)"),
+        ("m", "cycle colour mode"),
+        ("g", "replay growth animation"),
+        ("s", "toggle info panel"),
+        ("?", "toggle this help"),
+        ("q", "quit"),
+    ];
+    let w: u16 = 36;
+    let h: u16 = LINES.len() as u16 + 2; // content + top/bottom borders
+    let popup = centered_rect(w, h, area);
+
+    frame.render_widget(Clear, popup);
+
+    let text: Vec<Line> = LINES
+        .iter()
+        .map(|(key, desc)| {
+            Line::from(vec![
+                Span::styled(
+                    format!("  {key}  "),
+                    Style::default()
+                        .fg(Color::Rgb(180, 180, 60))
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(desc.to_string(), Style::default().fg(Color::Rgb(200, 200, 200))),
+            ])
+        })
+        .collect();
+
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Rgb(74, 154, 58)))
+        .title(Span::styled(
+            " controls ",
+            Style::default().fg(Color::Rgb(180, 180, 60)),
+        ))
+        .style(Style::default().bg(Color::Rgb(26, 27, 38)));
+
+    frame.render_widget(Paragraph::new(text).block(block), popup);
+}
+
+fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {
+    let x = area.x + area.width.saturating_sub(width) / 2;
+    let y = area.y + area.height.saturating_sub(height) / 2;
+    Rect::new(x, y, width.min(area.width), height.min(area.height))
 }

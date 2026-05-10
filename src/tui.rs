@@ -32,8 +32,15 @@ fn event_loop(
                 Event::Key(key) => {
                     let ctrl_c = key.code == KeyCode::Char('c')
                         && key.modifiers.contains(KeyModifiers::CONTROL);
-                    if key.code == KeyCode::Char('q') || ctrl_c {
-                        return Ok(());
+                    match key.code {
+                        KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
+                        _ if ctrl_c => return Ok(()),
+                        KeyCode::Char('r') => app.regenerate(),
+                        KeyCode::Char('m') => app.cycle_mode(),
+                        KeyCode::Char('g') => app.replay_growth(),
+                        KeyCode::Char('s') => app.show_info = !app.show_info,
+                        KeyCode::Char('?') => app.show_help = !app.show_help,
+                        _ => {}
                     }
                 }
                 Event::Resize(..) => {}

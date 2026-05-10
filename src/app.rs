@@ -1,4 +1,5 @@
 use rand::{rngs::StdRng, SeedableRng};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::cli::Mode;
 use crate::theme::Theme;
@@ -19,6 +20,8 @@ pub struct App {
     pub tick: u64,
     pub growth_step: usize,
     pub phase: AnimPhase,
+    pub show_info: bool,
+    pub show_help: bool,
     lstrings: Vec<String>,
 }
 
@@ -32,6 +35,8 @@ impl App {
             tick: 0,
             growth_step: 0,
             phase: AnimPhase::Growing,
+            show_info: true,
+            show_help: false,
             lstrings,
         }
     }
@@ -47,6 +52,37 @@ impl App {
                 self.phase = AnimPhase::Idle;
             }
         }
+    }
+
+    /// Pick a new seed and restart the growth animation.
+    pub fn regenerate(&mut self) {
+        let new_seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos() as u64;
+        self.seed = new_seed;
+        self.lstrings = precompute_lstrings(new_seed, self.theme.as_ref());
+        self.growth_step = 0;
+        self.phase = AnimPhase::Growing;
+        self.tick = 0;
+    }
+
+    /// Step through Standard → Blossom → Autumn → Winter → Season → Standard.
+    pub fn cycle_mode(&mut self) {
+        self.mode = match self.mode {
+            Mode::Standard => Mode::Blossom,
+            Mode::Blossom => Mode::Autumn,
+            Mode::Autumn => Mode::Winter,
+            Mode::Winter => Mode::Season,
+            Mode::Season => Mode::Standard,
+        };
+    }
+
+    /// Reset to the first growth step and replay the growth animation.
+    pub fn replay_growth(&mut self) {
+        self.growth_step = 0;
+        self.phase = AnimPhase::Growing;
+        self.tick = 0;
     }
 
     pub fn current_lstring(&self) -> &str {
@@ -83,6 +119,8 @@ mod tests {
         assert_eq!(app.growth_step, 0);
         assert_eq!(app.phase, AnimPhase::Growing);
         assert_eq!(app.tick, 0);
+        assert!(app.show_info);
+        assert!(!app.show_help);
     }
 
     #[test]
@@ -120,6 +158,40 @@ mod tests {
             app.on_tick();
         }
         assert_ne!(initial, app.current_lstring());
+    }
+
+    #[test]
+    fn cycle_mode_rotates_through_all_modes() {
+        let mut app = make_app();
+        let start = Mode::Standard;
+        assert_eq!(app.mode, start);
+        for _ in 0..5 {
+            app.cycle_mode();
+        }
+        assert_eq!(app.mode, start, "five cycles should return to Standard");
+    }
+
+    #[test]
+    fn replay_growth_resets_to_growing_phase() {
+        let mut app = make_app();
+        // Advance to Idle
+        for _ in 0..GROWTH_TICKS_PER_STEP * MAX_ITER as u64 {
+            app.on_tick();
+        }
+        assert_eq!(app.phase, AnimPhase::Idle);
+        app.replay_growth();
+        assert_eq!(app.phase, AnimPhase::Growing);
+        assert_eq!(app.growth_step, 0);
+    }
+
+    #[test]
+    fn regenerate_changes_seed_and_resets_growth() {
+        let mut app = make_app();
+        let original_seed = app.seed;
+        app.regenerate();
+        assert_ne!(app.seed, original_seed);
+        assert_eq!(app.phase, AnimPhase::Growing);
+        assert_eq!(app.growth_step, 0);
     }
 
     #[test]

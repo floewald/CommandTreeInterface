@@ -276,12 +276,12 @@ Each iteration produces a **shippable increment** — the binary does something 
 
 ### Issues
 
-- [ ] **B-060** — Screenshot/export mode
+- [x] **B-060** — Screenshot/export mode
   - `--export <path.txt>` — dump ASCII (no color) to file
   - `--export-ansi <path.ans>` — dump with ANSI codes
   - `--export-png <path.png>` — render to image (optional, via `image` crate)
 
-- [ ] **B-061** — Interactive controls
+- [x] **B-061** — Interactive controls
   - `r` = regenerate (new seed)
   - `m` = cycle modes
   - `t` = cycle themes
@@ -289,7 +289,7 @@ Each iteration produces a **shippable increment** — the binary does something 
   - `g` = replay growth animation
   - `?` = help overlay
 
-- [ ] **B-062** — GitHub Actions CI pipeline
+- [x] **B-062** — GitHub Actions CI pipeline
   - Matrix: `ubuntu-latest`, `macos-latest`, `windows-latest`
   - Steps: `fmt --check`, `clippy`, `test`, `build --release`
   - Cross-compilation via `cross` for ARM targets
@@ -350,4 +350,4 @@ Each iteration produces a **shippable increment** — the binary does something 
 | 3 — TUI | Done (B-035 deferred) | Week 4-5 |
 | 4 — Animations | B-040/041/042 done; B-043–046 deferred | Week 6-7 |
 | 5 — Themes | Done | Week 8-9 |
-| 6 — Polish | Not started | Week 10-11 |
+| 6 — Polish | B-060/061/062 done | Week 10-11 |

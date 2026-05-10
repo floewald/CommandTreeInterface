@@ -22,6 +22,31 @@ fn main() {
             .as_secs()
     });
 
+    let theme: Box<dyn theme::Theme> = match args.theme {
+        cli::Theme::Bonsai => Box::new(themes::BonsaiTheme),
+    };
+
+    // Export modes write to file and exit; they don't open the TUI.
+    if let Some(path) = args.export {
+        let (w, h) = crossterm::terminal::size().unwrap_or((80, 24));
+        let content = tree::render(w, h, seed, args.mode, color::ColorDepth::Off);
+        if let Err(e) = std::fs::write(&path, content) {
+            eprintln!("bonsai-cli: cannot write {}: {e}", path.display());
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    if let Some(path) = args.export_ansi {
+        let (w, h) = crossterm::terminal::size().unwrap_or((80, 24));
+        let content = tree::render(w, h, seed, args.mode, color::ColorDepth::True);
+        if let Err(e) = std::fs::write(&path, content) {
+            eprintln!("bonsai-cli: cannot write {}: {e}", path.display());
+            std::process::exit(1);
+        }
+        return;
+    }
+
     if args.static_mode {
         let (width, height) = crossterm::terminal::size().unwrap_or((80, 24));
         let depth = match args.color {
@@ -32,16 +57,12 @@ fn main() {
             cli::ColorMode::Off => color::ColorDepth::Off,
         };
         print!("{}", tree::render(width, height, seed, args.mode, depth));
-    } else {
-        // Map CLI --theme arg to the concrete theme type.
-        // When new themes are added, extend this match.
-        let theme: Box<dyn theme::Theme> = match args.theme {
-            cli::Theme::Bonsai => Box::new(themes::BonsaiTheme),
-        };
-        if let Err(e) = tui::run(seed, args.mode, theme) {
-            eprintln!("bonsai-cli: {e}");
-            std::process::exit(1);
-        }
+        return;
+    }
+
+    if let Err(e) = tui::run(seed, args.mode, theme) {
+        eprintln!("bonsai-cli: {e}");
+        std::process::exit(1);
     }
 }
 

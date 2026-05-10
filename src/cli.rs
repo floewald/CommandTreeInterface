@@ -26,6 +26,12 @@ pub struct Args {
         help = "Color depth: auto|true|256|16|none"
     )]
     pub color: ColorMode,
+
+    #[arg(long, value_name = "FILE", help = "Export plain ASCII to file")]
+    pub export: Option<std::path::PathBuf>,
+
+    #[arg(long, value_name = "FILE", help = "Export ANSI-colored output to file")]
+    pub export_ansi: Option<std::path::PathBuf>,
 }
 
 #[derive(ValueEnum, Debug, Clone, PartialEq)]
