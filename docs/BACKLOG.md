@@ -294,13 +294,13 @@ Each iteration produces a **shippable increment** — the binary does something 
   - Steps: `fmt --check`, `clippy`, `test`, `build --release`
   - Cross-compilation via `cross` for ARM targets
 
-- [ ] **B-063** — Release automation
+- [x] **B-063** — Release automation
   - `cargo-dist` or `release-plz` config
   - Tag push → build matrix → GitHub Release with binaries
   - Homebrew formula auto-generated
   - `cargo install bonsai-cli` via crates.io publish
 
-- [ ] **B-064** — AUR package
+- [x] **B-064** — AUR package
   - PKGBUILD for Arch Linux
   - Binary and source variants
 
@@ -315,7 +315,7 @@ Each iteration produces a **shippable increment** — the binary does something 
   - Display temp + condition in info panel
   - Influence mode: rainy → add rain animation, sunny → brighter palette
 
-- [ ] **B-067** — Moon phase display
+- [x] **B-067** — Moon phase display
   - Calculate from date (algorithmic, no API)
   - Small ASCII moon in info panel corner
   - Phase-appropriate emoji or ASCII art
@@ -350,4 +350,4 @@ Each iteration produces a **shippable increment** — the binary does something 
 | 3 — TUI | Done (B-035 deferred) | Week 4-5 |
 | 4 — Animations | B-040/041/042 done; B-043–046 deferred | Week 6-7 |
 | 5 — Themes | Done | Week 8-9 |
-| 6 — Polish | B-060/061/062 done | Week 10-11 |
+| 6 — Polish | Done (B-066 deferred) | Week 10-11 |

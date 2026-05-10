@@ -1,5 +1,5 @@
 use ratatui::{
-    layout::{Constraint, Layout, Rect},
+    layout::{Alignment, Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span, Text},
     widgets::{Block, Borders, Clear, Paragraph},
@@ -138,7 +138,14 @@ fn ground_lines(
 fn build_info_panel<'a>(app: &App) -> Paragraph<'a> {
     let (day, month) = day_and_month_today();
     let fact = app.theme.info_fact();
-    let title = format!(" {:02}/{:02} {} ", day, month, app.theme.info_title());
+    let moon = crate::moon::current();
+
+    let left_title = format!(" {:02}/{:02} {} ", day, month, app.theme.info_title());
+    let right_title = format!(" {} {} ", moon.symbol, moon.name);
+
+    let border_style = Style::default().fg(Color::Rgb(74, 154, 58));
+    let title_style = Style::default().fg(Color::Rgb(74, 154, 58));
+    let moon_style = Style::default().fg(Color::Rgb(180, 200, 220));
 
     Paragraph::new(Text::from(Line::from(Span::styled(
         fact,
@@ -147,11 +154,9 @@ fn build_info_panel<'a>(app: &App) -> Paragraph<'a> {
     .block(
         Block::default()
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Rgb(74, 154, 58)))
-            .title(Span::styled(
-                title,
-                Style::default().fg(Color::Rgb(74, 154, 58)),
-            )),
+            .border_style(border_style)
+            .title_top(Line::from(Span::styled(left_title, title_style)).alignment(Alignment::Left))
+            .title_top(Line::from(Span::styled(right_title, moon_style)).alignment(Alignment::Right)),
     )
 }
 

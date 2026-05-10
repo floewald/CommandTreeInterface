@@ -307,18 +307,21 @@ fn build_info_panel(term_width: u16) -> String {
     let (day, month) = day_and_month_today();
     let fact = crate::themes::BonsaiTheme.info_fact();
     let title_text = crate::themes::BonsaiTheme.info_title();
-    let header = format!("{:02}/{:02} {}", day, month, title_text);
+    let moon = crate::moon::current();
 
     let tw = term_width as usize;
     let inner_w = tw.saturating_sub(2);   // chars between ┌ and ┐
     let content_w = tw.saturating_sub(4); // chars for "│ {content} │"
 
-    // Embed date in top border: ┌─ DD/MM TODAY IN NATURE ─────┐
-    let title_section = format!("─ {header} ");
-    let filler = inner_w.saturating_sub(title_section.chars().count());
-    let top = format!("{title_section}{}", "─".repeat(filler));
+    // Top border: ┌─ DD/MM TITLE ───────────────── ○ Moon Name ─┐
+    let left = format!("─ {:02}/{:02} {} ", day, month, title_text);
+    let right = format!(" {} {} ─", moon.symbol, moon.name);
+    let left_len = left.chars().count();
+    let right_len = right.chars().count();
+    let mid_len = inner_w.saturating_sub(left_len + right_len);
+    let top = format!("{left}{}{right}", "─".repeat(mid_len));
 
-    // Pad fact so closing │ always aligns with ┐/┘ corners.
+    // Pad fact so closing │ aligns with corners.
     let fact_display: String = fact.chars().take(content_w).collect();
     let fact_padded = format!("{:<width$}", fact_display, width = content_w);
 

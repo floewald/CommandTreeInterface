@@ -1,0 +1,37 @@
+# Maintainer: Florian Ewald <floewald@t-online.de>
+pkgname=bonsai-cli
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Procedurally generated ASCII bonsai trees for your terminal"
+arch=('x86_64' 'aarch64')
+url="https://github.com/floewald/bonsai-cli"
+license=('MIT')
+depends=()
+makedepends=('rust' 'cargo')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+    cd "$pkgname-$pkgver"
+    # Fetch dependencies into a local registry (no network during build())
+    cargo fetch --locked --target "$CARCH-unknown-linux-gnu"
+}
+
+build() {
+    cd "$pkgname-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    cargo build --release --locked --offline
+}
+
+check() {
+    cd "$pkgname-$pkgver"
+    cargo test --release --locked --offline
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 "target/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

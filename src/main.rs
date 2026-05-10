@@ -2,6 +2,7 @@ mod app;
 mod cli;
 mod color;
 mod lsystem;
+mod moon;
 mod theme;
 mod themes;
 mod tree;
