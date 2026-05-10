@@ -30,7 +30,10 @@ pub fn draw(frame: &mut Frame, app: &App) {
     ])
     .split(area);
 
-    frame.render_widget(Paragraph::new(build_tree_text(app, area.width, tree_area_height)), chunks[0]);
+    frame.render_widget(
+        Paragraph::new(build_tree_text(app, area.width, tree_area_height)),
+        chunks[0],
+    );
 
     if app.show_info {
         frame.render_widget(build_info_panel(app), chunks[1]);
@@ -46,21 +49,22 @@ fn build_tree_text(app: &App, width: u16, height: u16) -> Text<'static> {
     let tree_h = (height as usize).saturating_sub(reserved).max(6);
     let tree_w = (width as usize).min(120);
 
-    // When the active theme is BonsaiTheme, use generate_styled() so the
-    // --style flag and v-key cycling take effect. Geometric themes fall
+    // When the active theme is TreeTheme, use generate_styled() so the
+    // --style flag and v-key cycling take effect. Other themes fall
     // through to the plain generate() path.
     use crate::cli::Style;
-    use crate::themes::bonsai::{BonsaiTheme, TreeStyle};
-    let scene = if let Some(bonsai) = app.theme.as_any().downcast_ref::<BonsaiTheme>() {
+    use crate::themes::tree::{TreeStyle, TreeTheme};
+    let scene = if let Some(tree) = app.theme.as_any().downcast_ref::<TreeTheme>() {
         let ts = match app.style {
-            Style::Upright   => TreeStyle::Upright,
-            Style::Wide      => TreeStyle::Wide,
-            Style::Cascade   => TreeStyle::Cascade,
+            Style::Upright => TreeStyle::Upright,
+            Style::Wide => TreeStyle::Wide,
+            Style::Cascade => TreeStyle::Cascade,
             Style::Windswept => TreeStyle::Windswept,
         };
-        bonsai.generate_styled(app.seed, tree_w, tree_h, &app.mode, app.growth_step, ts)
+        tree.generate_styled(app.seed, tree_w, tree_h, &app.mode, app.growth_step, ts)
     } else {
-        app.theme.generate(app.seed, tree_w, tree_h, &app.mode, app.growth_step)
+        app.theme
+            .generate(app.seed, tree_w, tree_h, &app.mode, app.growth_step)
     };
 
     let h_offset = (width as usize).saturating_sub(tree_w) / 2;
@@ -69,17 +73,17 @@ fn build_tree_text(app: &App, width: u16, height: u16) -> Text<'static> {
     let mut lines: Vec<Line<'static>> = Vec::new();
     lines.extend(scene_to_lines(&scene, h_offset, app));
     lines.extend(pot_lines(width as usize, dec.pot_lines, dec.pot_color));
-    lines.extend(ground_lines(width as usize, dec.ground_chars, dec.ground_colors));
+    lines.extend(ground_lines(
+        width as usize,
+        dec.ground_chars,
+        dec.ground_colors,
+    ));
 
     Text::from(lines)
 }
 
 #[allow(clippy::needless_range_loop)]
-fn scene_to_lines(
-    scene: &crate::theme::Scene,
-    h_offset: usize,
-    app: &App,
-) -> Vec<Line<'static>> {
+fn scene_to_lines(scene: &crate::theme::Scene, h_offset: usize, app: &App) -> Vec<Line<'static>> {
     let leaf_chars = app.theme.leaf_chars();
     let mut lines = Vec::with_capacity(scene.height);
 
@@ -95,7 +99,8 @@ fn scene_to_lines(
                     let ch = if cell.layer == Layer::Leaf && app.is_idle() {
                         let jitter = (app.tick / 20)
                             .wrapping_add(row as u64 * 7)
-                            .wrapping_add(col as u64 * 13) as usize;
+                            .wrapping_add(col as u64 * 13)
+                            as usize;
                         leaf_chars[(cell.variant_idx.wrapping_add(jitter)) % leaf_chars.len()]
                     } else {
                         cell.ch
@@ -168,7 +173,9 @@ fn build_info_panel<'a>(app: &App) -> Paragraph<'a> {
             .borders(Borders::ALL)
             .border_style(border_style)
             .title_top(Line::from(Span::styled(left_title, title_style)).alignment(Alignment::Left))
-            .title_top(Line::from(Span::styled(right_title, moon_style)).alignment(Alignment::Right)),
+            .title_top(
+                Line::from(Span::styled(right_title, moon_style)).alignment(Alignment::Right),
+            ),
     )
 }
 
@@ -198,7 +205,10 @@ fn draw_help_overlay(frame: &mut Frame, area: Rect) {
                         .fg(Color::Rgb(180, 180, 60))
                         .add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(desc.to_string(), Style::default().fg(Color::Rgb(200, 200, 200))),
+                Span::styled(
+                    desc.to_string(),
+                    Style::default().fg(Color::Rgb(200, 200, 200)),
+                ),
             ])
         })
         .collect();

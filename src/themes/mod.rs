@@ -1,8 +1,10 @@
 pub mod bonsai;
 pub mod monstera;
+pub mod tree;
 
 pub use bonsai::BonsaiTheme;
 pub use monstera::MonsteraTheme;
+pub use tree::TreeTheme;
 
 use std::collections::HashMap;
 
@@ -21,11 +23,11 @@ impl ThemeRegistry {
         };
         r.register(Box::new(BonsaiTheme));
         r.register(Box::new(MonsteraTheme));
+        r.register(Box::new(TreeTheme));
         r
     }
 
     pub fn register(&mut self, theme: Box<dyn Theme>) {
-        // Extract name before consuming theme to avoid borrow-then-move.
         let name = theme.name().to_string();
         self.themes.insert(name, theme);
     }
@@ -52,10 +54,17 @@ mod tests {
     }
 
     #[test]
+    fn registry_contains_tree_by_default() {
+        let reg = ThemeRegistry::default();
+        assert!(reg.get("tree").is_some());
+    }
+
+    #[test]
     fn registry_names_returns_sorted_list() {
         let reg = ThemeRegistry::default();
         let names = reg.names();
         assert!(names.contains(&"bonsai"));
+        assert!(names.contains(&"tree"));
     }
 
     #[test]

@@ -20,9 +20,7 @@ pub fn detect_color_depth() -> ColorDepth {
         _ => {}
     }
     match std::env::var("TERM_PROGRAM").as_deref() {
-        Ok("iTerm.app") | Ok("WezTerm") | Ok("Hyper") | Ok("vscode") => {
-            return ColorDepth::True
-        }
+        Ok("iTerm.app") | Ok("WezTerm") | Ok("Hyper") | Ok("vscode") => return ColorDepth::True,
         _ => {}
     }
     match std::env::var("TERM").as_deref() {
@@ -77,10 +75,10 @@ impl Palette {
     pub fn autumn() -> Self {
         Self {
             leaves: vec![
-                (220, 20, 60),  // crimson
-                (255, 140, 0),  // dark orange
-                (255, 215, 0),  // gold
-                (139, 69, 19),  // saddle brown
+                (220, 20, 60), // crimson
+                (255, 140, 0), // dark orange
+                (255, 215, 0), // gold
+                (139, 69, 19), // saddle brown
             ],
             trunk: vec![(101, 67, 33), (120, 80, 40), (139, 90, 43)],
         }
@@ -138,7 +136,10 @@ mod tests {
     #[test]
     fn palette_standard_has_multiple_leaf_shades() {
         let p = Palette::standard();
-        assert!(p.leaves.len() >= 3, "need at least 3 leaf shades for visual depth");
+        assert!(
+            p.leaves.len() >= 3,
+            "need at least 3 leaf shades for visual depth"
+        );
     }
 
     #[test]
@@ -169,16 +170,30 @@ mod tests {
     fn blossom_palette_has_pink_dominant_leaves() {
         let p = Palette::blossom();
         // pink = high R, R dominates G
-        let pink_count = p.leaves.iter().filter(|(r, g, _b)| *r > 200 && *r > *g).count();
-        assert!(pink_count >= 2, "blossom should have at least 2 pink-dominant leaf shades");
+        let pink_count = p
+            .leaves
+            .iter()
+            .filter(|(r, g, _b)| *r > 200 && *r > *g)
+            .count();
+        assert!(
+            pink_count >= 2,
+            "blossom should have at least 2 pink-dominant leaf shades"
+        );
     }
 
     #[test]
     fn autumn_palette_has_warm_dominant_leaves() {
         let p = Palette::autumn();
         // warm = high R, low B
-        let warm_count = p.leaves.iter().filter(|(r, _g, b)| *r > 100 && *b < 100).count();
-        assert!(warm_count >= 3, "autumn should have at least 3 warm leaf shades");
+        let warm_count = p
+            .leaves
+            .iter()
+            .filter(|(r, _g, b)| *r > 100 && *b < 100)
+            .count();
+        assert!(
+            warm_count >= 3,
+            "autumn should have at least 3 warm leaf shades"
+        );
     }
 
     #[test]
