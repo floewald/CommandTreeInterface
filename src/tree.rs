@@ -32,35 +32,55 @@ fn current_month() -> u8 {
     day_and_month_today().1 as u8
 }
 
-pub fn day_and_month_today() -> (u32, u32) {
-    let secs = SystemTime::now()
+fn is_leap_year(year: u64) -> bool {
+    (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400)
+}
+
+/// Walk from the Unix epoch counting real calendar years (with leap years).
+/// Returns (year, 0-indexed day-of-that-year).
+fn year_and_doy() -> (u64, usize) {
+    let mut days = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
-        .as_secs();
-    let day_of_year = ((secs / 86400) % 365) as u32;
-    let months = [31u32, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    let mut day = day_of_year + 1;
+        .as_secs()
+        / 86400;
+    let mut year = 1970u64;
+    loop {
+        let in_year = if is_leap_year(year) { 366u64 } else { 365 };
+        if days < in_year {
+            return (year, days as usize);
+        }
+        days -= in_year;
+        year += 1;
+    }
+}
+
+pub fn day_and_month_today() -> (u32, u32) {
+    let (year, doy) = year_and_doy();
+    let months: [u32; 12] = if is_leap_year(year) {
+        [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    } else {
+        [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    };
+    let mut remaining = doy as u32;
     let mut month = 1u32;
     for m in &months {
-        if day <= *m {
-            break;
+        if remaining < *m {
+            return (remaining + 1, month);
         }
-        day -= m;
+        remaining -= m;
         month += 1;
     }
-    (day, month)
+    (remaining + 1, month)
 }
 
-/// 0-indexed day of year (0–364), used for fact rotation.
+/// 0-indexed day of year, leap-year-aware. Used for fact rotation.
 pub fn day_of_year_today() -> usize {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    ((secs / 86400) % 365) as usize
+    year_and_doy().1
 }
 
-/// Delegates to BonsaiTheme so the fact list has a single source of truth.
+/// Public helper — delegates to BonsaiTheme (single source of truth).
+#[allow(dead_code)]
 pub fn nature_fact_today() -> &'static str {
     use crate::theme::Theme;
     crate::themes::BonsaiTheme.info_fact()
@@ -140,8 +160,18 @@ fn build_scene(width: u16, height: u16, seed: u64, palette: &Palette) -> String 
     let grid = interpret(&lstring, tree_width, tree_height, &cfg);
 
     let tree_lines = grid_to_lines(&grid, palette, &mut rng);
-    let pot_lines = build_pot();
     let info_line = build_info_panel(width);
+
+    // Decoration comes from the theme — single source of truth.
+    use crate::theme::Theme;
+    let dec = crate::themes::BonsaiTheme.decoration();
+
+    let (pr, pg, pb) = dec.pot_color;
+    let pot_lines: Vec<String> = dec
+        .pot_lines
+        .iter()
+        .map(|l| format!("{}{}{}", ansi_fg(pr, pg, pb), l, ansi_reset()))
+        .collect();
 
     let total_art = tree_lines.len() + pot_lines.len();
     let top_pad = ((height as usize).saturating_sub(total_art + 3)) / 2;
@@ -165,8 +195,13 @@ fn build_scene(width: u16, height: u16, seed: u64, palette: &Palette) -> String 
         out.push('\n');
     }
 
-    out.push_str(&build_ground_line(width));
-    out.push('\n');
+    let ground_str: String = (0..width as usize)
+        .map(|i| dec.ground_chars[i % dec.ground_chars.len()])
+        .collect();
+    for &(r, g, b) in dec.ground_colors {
+        out.push_str(&format!("{}{}{}\n", ansi_fg(r, g, b), ground_str, ansi_reset()));
+    }
+
     out.push_str(&info_line);
     out.push_str(ansi_reset());
 
@@ -267,47 +302,12 @@ pub fn visible_width(s: &str) -> usize {
     count
 }
 
-fn build_pot() -> Vec<String> {
-    let pot_color = (120, 120, 120); // grey ceramic
-    let lines = [
-        "\\________.-./|||.________/",
-        " \\          ~           /",
-        "  \\____________________/",
-        "   ─                  ─",
-    ];
-    lines
-        .iter()
-        .map(|l| {
-            format!(
-                "{}{}{}",
-                ansi_fg(pot_color.0, pot_color.1, pot_color.2),
-                l,
-                ansi_reset()
-            )
-        })
-        .collect()
-}
-
-fn build_ground_line(width: u16) -> String {
-    let chars = [',', '.', '~', '.', ',', '~', ','];
-    let line: String = (0..width as usize)
-        .map(|i| chars[i % chars.len()])
-        .collect();
-    format!(
-        "{}{}{}\n{}{}{}",
-        ansi_fg(60, 100, 30),
-        line,
-        ansi_reset(),
-        ansi_fg(90, 65, 25),
-        line,
-        ansi_reset()
-    )
-}
-
 fn build_info_panel(term_width: u16) -> String {
+    use crate::theme::Theme;
     let (day, month) = day_and_month_today();
-    let fact = nature_fact_today();
-    let header = format!("{:02}/{:02} TODAY IN NATURE", day, month);
+    let fact = crate::themes::BonsaiTheme.info_fact();
+    let title_text = crate::themes::BonsaiTheme.info_title();
+    let header = format!("{:02}/{:02} {}", day, month, title_text);
 
     let tw = term_width as usize;
     let inner_w = tw.saturating_sub(2);   // chars between ┌ and ┐

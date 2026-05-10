@@ -66,6 +66,17 @@ pub struct Decoration {
 }
 
 // ---------------------------------------------------------------------------
+// Animation — stub for B-043–046 particle effects (falling leaves, snow…).
+// Concrete tick/apply API will be added when particle designs are finalised.
+// Default impl returns empty vec so existing themes require no changes.
+// ---------------------------------------------------------------------------
+
+#[allow(dead_code)]
+pub trait Animation: Send + Sync {
+    fn name(&self) -> &str;
+}
+
+// ---------------------------------------------------------------------------
 // Theme trait
 // ---------------------------------------------------------------------------
 
@@ -93,4 +104,11 @@ pub trait Theme: Send + Sync {
 
     /// Header text shown alongside the date in the info panel border.
     fn info_title(&self) -> &'static str;
+
+    /// Mode-specific particle effects (falling leaves, snow, petals…).
+    /// Returns empty by default; override in themes that support them.
+    #[allow(dead_code, unused_variables)]
+    fn animations(&self, mode: &Mode) -> Vec<Box<dyn Animation>> {
+        vec![]
+    }
 }
