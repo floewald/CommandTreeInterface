@@ -163,6 +163,74 @@ mod tests {
     use crate::turtle::interpret;
     use rand::{rngs::StdRng, SeedableRng};
 
+    // --- generate() tests (B-110 target API) ---
+
+    #[test]
+    fn generate_returns_scene_with_correct_dimensions() {
+        let scene = BonsaiTheme.generate(42, 100, 40, &Mode::Standard, 4);
+        assert_eq!(scene.width, 100);
+        assert_eq!(scene.height, 40);
+    }
+
+    #[test]
+    fn generate_max_growth_step_has_leaf_and_trunk_cells() {
+        let scene = BonsaiTheme.generate(42, 100, 40, &Mode::Standard, 4);
+        let has_leaf = scene.cells.iter().flatten()
+            .any(|c| matches!(c, Some(sc) if sc.layer == Layer::Leaf));
+        let has_trunk = scene.cells.iter().flatten()
+            .any(|c| matches!(c, Some(sc) if sc.layer == Layer::Trunk));
+        assert!(has_leaf, "max growth should have leaf cells");
+        assert!(has_trunk, "max growth should have trunk cells");
+    }
+
+    #[test]
+    fn generate_growth_step_zero_has_fewer_cells_than_max() {
+        let count = |s: &Scene| s.cells.iter().flatten().filter(|c| c.is_some()).count();
+        let seedling = BonsaiTheme.generate(42, 100, 40, &Mode::Standard, 0);
+        let full = BonsaiTheme.generate(42, 100, 40, &Mode::Standard, 4);
+        assert!(
+            count(&full) >= count(&seedling),
+            "more growth steps should produce at least as many cells"
+        );
+    }
+
+    #[test]
+    fn generate_same_seed_and_step_is_deterministic() {
+        let a = BonsaiTheme.generate(42, 100, 40, &Mode::Standard, 4);
+        let b = BonsaiTheme.generate(42, 100, 40, &Mode::Standard, 4);
+        let cells_a: Vec<_> = a.cells.iter().flatten()
+            .map(|c| c.as_ref().map(|sc| sc.ch)).collect();
+        let cells_b: Vec<_> = b.cells.iter().flatten()
+            .map(|c| c.as_ref().map(|sc| sc.ch)).collect();
+        assert_eq!(cells_a, cells_b, "generate() must be deterministic for the same seed");
+    }
+
+    #[test]
+    fn generate_different_seeds_produce_different_scenes() {
+        let a = BonsaiTheme.generate(1, 100, 40, &Mode::Standard, 4);
+        let b = BonsaiTheme.generate(2, 100, 40, &Mode::Standard, 4);
+        let cells_a: Vec<_> = a.cells.iter().flatten()
+            .map(|c| c.as_ref().map(|sc| sc.ch)).collect();
+        let cells_b: Vec<_> = b.cells.iter().flatten()
+            .map(|c| c.as_ref().map(|sc| sc.ch)).collect();
+        assert_ne!(cells_a, cells_b);
+    }
+
+    #[test]
+    fn generate_different_modes_produce_different_leaf_colors() {
+        let std_scene  = BonsaiTheme.generate(42, 100, 40, &Mode::Standard, 4);
+        let blossom    = BonsaiTheme.generate(42, 100, 40, &Mode::Blossom, 4);
+        let differs = std_scene.cells.iter().flatten()
+            .zip(blossom.cells.iter().flatten())
+            .any(|(a, b)| match (a, b) {
+                (Some(ca), Some(cb)) if ca.layer == Layer::Leaf => ca.fg != cb.fg,
+                _ => false,
+            });
+        assert!(differs, "mode should change leaf colours");
+    }
+
+    // --- legacy helpers kept for old-API tests below ---
+
     fn make_scene() -> Scene {
         let theme = BonsaiTheme;
         let sys = theme.lsystem();

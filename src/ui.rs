@@ -9,7 +9,6 @@ use ratatui::{
 use crate::app::App;
 use crate::theme::Layer;
 use crate::tree::day_and_month_today;
-use crate::turtle::interpret;
 
 const POT_HEIGHT: usize = 4;
 const GROUND_HEIGHT: usize = 2;
@@ -47,9 +46,8 @@ fn build_tree_text(app: &App, width: u16, height: u16) -> Text<'static> {
     let tree_h = (height as usize).saturating_sub(reserved).max(6);
     let tree_w = (width as usize).min(120);
 
-    let cfg = app.theme.turtle_config(tree_h);
-    let grid = interpret(app.current_lstring(), tree_w, tree_h, &cfg);
-    let scene = app.theme.render_grid(&grid, app.seed, &app.mode);
+    // Single call through the theme API — theme owns its generation strategy.
+    let scene = app.theme.generate(app.seed, tree_w, tree_h, &app.mode, app.growth_step);
 
     let h_offset = (width as usize).saturating_sub(tree_w) / 2;
     let dec = app.theme.decoration();
