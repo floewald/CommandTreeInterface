@@ -81,7 +81,45 @@ pub trait Animation: Send + Sync {
 // ---------------------------------------------------------------------------
 
 pub trait Theme: Send + Sync {
+    /// Support runtime downcasting (e.g. to access BonsaiTheme::generate_styled).
+    fn as_any(&self) -> &dyn std::any::Any;
+
     fn name(&self) -> &str;
+
+    // ------------------------------------------------------------------
+    // Primary generation API (B-110)
+    // ------------------------------------------------------------------
+
+    /// Produce a fully styled Scene for the given terminal area and growth
+    /// step. `growth_step` ranges 0 (seedling) to MAX_ITER-1 (full grown)
+    /// and lets every theme implement its own progressive reveal.
+    ///
+    /// Default: composes the legacy lsystem/turtle/render_grid pipeline.
+    /// Override in themes that do not use an L-system (e.g. geometric).
+    fn generate(
+        &self,
+        seed: u64,
+        width: usize,
+        height: usize,
+        mode: &Mode,
+        growth_step: usize,
+    ) -> Scene {
+        use rand::{rngs::StdRng, SeedableRng};
+        let mut rng = StdRng::seed_from_u64(seed);
+        let sys = self.lsystem();
+        let iterations = growth_step + 1;
+        let lstring = sys.expand(iterations, &mut rng);
+        let cfg = self.turtle_config(height);
+        let grid = crate::turtle::interpret(&lstring, width, height, &cfg);
+        self.render_grid(&grid, seed, mode)
+    }
+
+    // ------------------------------------------------------------------
+    // Legacy L-system pipeline — used by the default generate() above.
+    // Geometric themes that override generate() do not need to implement
+    // these; they can leave them as stubs or omit them once the old
+    // callers are updated.
+    // ------------------------------------------------------------------
 
     /// The L-system used to generate this theme's tree structure.
     fn lsystem(&self) -> LSystem;
@@ -95,6 +133,10 @@ pub trait Theme: Send + Sync {
     /// Convert a turtle Grid into a fully styled Scene.
     /// `seed` is forwarded for scatter RNG determinism.
     fn render_grid(&self, grid: &Grid, seed: u64, mode: &Mode) -> Scene;
+
+    // ------------------------------------------------------------------
+    // Decoration and info panel
+    // ------------------------------------------------------------------
 
     /// Pot, ground, and any other below-tree decoration.
     fn decoration(&self) -> Decoration;

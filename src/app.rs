@@ -1,7 +1,6 @@
-use rand::{rngs::StdRng, SeedableRng};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::cli::Mode;
+use crate::cli::{Mode, Style};
 use crate::theme::Theme;
 
 pub const MAX_ITER: usize = 5;
@@ -16,28 +15,27 @@ pub enum AnimPhase {
 pub struct App {
     pub seed: u64,
     pub mode: Mode,
+    pub style: Style,
     pub theme: Box<dyn Theme>,
     pub tick: u64,
     pub growth_step: usize,
     pub phase: AnimPhase,
     pub show_info: bool,
     pub show_help: bool,
-    lstrings: Vec<String>,
 }
 
 impl App {
-    pub fn new(seed: u64, mode: Mode, theme: Box<dyn Theme>) -> Self {
-        let lstrings = precompute_lstrings(seed, theme.as_ref());
+    pub fn new(seed: u64, mode: Mode, style: Style, theme: Box<dyn Theme>) -> Self {
         Self {
             seed,
             mode,
+            style,
             theme,
             tick: 0,
             growth_step: 0,
             phase: AnimPhase::Growing,
             show_info: true,
             show_help: false,
-            lstrings,
         }
     }
 
@@ -54,20 +52,26 @@ impl App {
         }
     }
 
-    /// Pick a new seed and restart the growth animation.
     pub fn regenerate(&mut self) {
         let new_seed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos() as u64;
         self.seed = new_seed;
-        self.lstrings = precompute_lstrings(new_seed, self.theme.as_ref());
         self.growth_step = 0;
         self.phase = AnimPhase::Growing;
         self.tick = 0;
     }
 
-    /// Step through Standard → Blossom → Autumn → Winter → Season → Standard.
+    pub fn cycle_style(&mut self) {
+        self.style = match self.style {
+            Style::Upright   => Style::Wide,
+            Style::Wide      => Style::Cascade,
+            Style::Cascade   => Style::Windswept,
+            Style::Windswept => Style::Upright,
+        };
+    }
+
     pub fn cycle_mode(&mut self) {
         self.mode = match self.mode {
             Mode::Standard => Mode::Blossom,
@@ -78,30 +82,15 @@ impl App {
         };
     }
 
-    /// Reset to the first growth step and replay the growth animation.
     pub fn replay_growth(&mut self) {
         self.growth_step = 0;
         self.phase = AnimPhase::Growing;
         self.tick = 0;
     }
 
-    pub fn current_lstring(&self) -> &str {
-        &self.lstrings[self.growth_step]
-    }
-
     pub fn is_idle(&self) -> bool {
         self.phase == AnimPhase::Idle
     }
-}
-
-fn precompute_lstrings(seed: u64, theme: &dyn Theme) -> Vec<String> {
-    let sys = theme.lsystem();
-    (1..=MAX_ITER)
-        .map(|i| {
-            let mut rng = StdRng::seed_from_u64(seed);
-            sys.expand(i, &mut rng)
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -110,7 +99,7 @@ mod tests {
     use crate::themes::BonsaiTheme;
 
     fn make_app() -> App {
-        App::new(42, Mode::Standard, Box::new(BonsaiTheme))
+        App::new(42, Mode::Standard, Style::Upright, Box::new(BonsaiTheme))
     }
 
     #[test]
@@ -143,38 +132,27 @@ mod tests {
     }
 
     #[test]
-    fn lstrings_grow_in_length_with_each_step() {
-        let app = make_app();
-        for i in 1..MAX_ITER {
-            assert!(app.lstrings[i].len() >= app.lstrings[i - 1].len());
-        }
-    }
-
-    #[test]
-    fn current_lstring_changes_after_growth_step_advances() {
+    fn growth_step_reaches_max_iter_minus_one() {
         let mut app = make_app();
-        let initial = app.current_lstring().to_string();
-        for _ in 0..GROWTH_TICKS_PER_STEP {
+        for _ in 0..GROWTH_TICKS_PER_STEP * MAX_ITER as u64 {
             app.on_tick();
         }
-        assert_ne!(initial, app.current_lstring());
+        assert_eq!(app.growth_step, MAX_ITER - 1);
     }
 
     #[test]
     fn cycle_mode_rotates_through_all_modes() {
         let mut app = make_app();
-        let start = Mode::Standard;
-        assert_eq!(app.mode, start);
+        assert_eq!(app.mode, Mode::Standard);
         for _ in 0..5 {
             app.cycle_mode();
         }
-        assert_eq!(app.mode, start, "five cycles should return to Standard");
+        assert_eq!(app.mode, Mode::Standard, "five cycles should return to Standard");
     }
 
     #[test]
     fn replay_growth_resets_to_growing_phase() {
         let mut app = make_app();
-        // Advance to Idle
         for _ in 0..GROWTH_TICKS_PER_STEP * MAX_ITER as u64 {
             app.on_tick();
         }

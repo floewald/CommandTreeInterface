@@ -61,7 +61,7 @@ fn main() {
         return;
     }
 
-    if let Err(e) = tui::run(seed, args.mode, theme) {
+    if let Err(e) = tui::run(seed, args.mode, args.style, theme) {
         eprintln!("bonsai-cli: {e}");
         std::process::exit(1);
     }
