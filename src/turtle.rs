@@ -56,10 +56,10 @@ pub fn interpret(lstring: &str, width: usize, height: usize, cfg: &TurtleConfig)
     let mut grid = Grid::new(width, height);
     let angle_rad = cfg.angle_deg * PI / 180.0;
 
-    // start at bottom-center, facing up (270° = -π/2)
+    // start at bottom-center (last row), facing up (270° = -π/2)
     let mut state = State {
         x: width as f64 / 2.0,
-        y: height as f64 * 0.9,
+        y: (height as f64) - 1.0,
         angle: -PI / 2.0,
     };
     let mut stack: Vec<State> = Vec::new();
