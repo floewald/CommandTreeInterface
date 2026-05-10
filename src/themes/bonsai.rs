@@ -115,8 +115,8 @@ fn styled_turtle_config(tree_height: usize, style: TreeStyle) -> TurtleConfig {
             angle_deg: 25.0,
         },
         TreeStyle::Wide => TurtleConfig {
-            step_len: (base_step * 0.8).max(1.0), // slightly shorter steps fit width
-            angle_deg: 45.0,
+            step_len: (base_step * 0.75).max(1.0),
+            angle_deg: 65.0, // near-horizontal spread for classic bonsai silhouette
         },
         TreeStyle::Cascade => TurtleConfig {
             step_len: base_step.max(1.0),
