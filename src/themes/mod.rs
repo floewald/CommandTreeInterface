@@ -1,6 +1,8 @@
 pub mod bonsai;
+pub mod monstera;
 
 pub use bonsai::BonsaiTheme;
+pub use monstera::MonsteraTheme;
 
 use std::collections::HashMap;
 
@@ -18,6 +20,7 @@ impl ThemeRegistry {
             themes: HashMap::new(),
         };
         r.register(Box::new(BonsaiTheme));
+        r.register(Box::new(MonsteraTheme));
         r
     }
 

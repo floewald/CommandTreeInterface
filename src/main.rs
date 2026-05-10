@@ -25,6 +25,7 @@ fn main() {
 
     let theme: Box<dyn theme::Theme> = match args.theme {
         cli::Theme::Bonsai => Box::new(themes::BonsaiTheme),
+        cli::Theme::Monstera => Box::new(themes::MonsteraTheme),
     };
 
     // Export modes write to file and exit; they don't open the TUI.
