@@ -32,7 +32,7 @@ interactive controls below.
 | Theme | Description | Status |
 |-------|-------------|--------|
 | `bonsai` | Procedural ASCII bonsai tree — the original | **Available** |
-| `monstera` | Tropical houseplant, wide spreading leaves | Planned (Iter 7) |
+| `monstera` | Tropical houseplant, wide spreading leaves | **Available** |
 | `temple` | Japanese pagoda, tiers build bottom-to-top | Planned (Iter 8) |
 | `torii` | Vermillion shrine gate with optional sakura | Planned (Iter 8) |
 | `bubble-tea` | Tall glass, straw, floating tapioca pearls | Planned (Iter 9) |
@@ -82,11 +82,11 @@ Select with `--mode <name>` or cycle live with `m` in the TUI.
 
 ## Bonsai styles
 
-Select with `--style <name>` or cycle live with `v` in the TUI. *(Planned — Iter 7)*
+Select with `--style <name>` or cycle live with `v` in the TUI. Only applies to `--theme bonsai`.
 
 | Style | Angle | Silhouette |
 |-------|-------|-----------|
-| `upright` | 25° | Tall, classic formal upright — current default |
+| `upright` | 25° | Tall, classic formal upright — default |
 | `wide` | 45° | Short, broad spreading canopy |
 | `cascade` | 25° | Trunk leans past the pot rim |
 | `windswept` | 20° | Swept asymmetrically to one side |
@@ -127,9 +127,11 @@ Press `?` inside the app to show the overlay.
 
 ```bash
 bonsai-cli --static-mode --seed 42 --mode autumn
-bonsai-cli --static-mode --color none   # plain ASCII, no escape codes
-bonsai-cli --export tree.txt            # write plain ASCII to file
-bonsai-cli --export-ansi tree.ans       # write ANSI-coloured to file
+bonsai-cli --static-mode --color none          # plain ASCII, no escape codes
+bonsai-cli --theme monstera                    # tropical houseplant scene
+bonsai-cli --theme bonsai --style wide         # broad spreading bonsai
+bonsai-cli --export tree.txt                   # write plain ASCII to file
+bonsai-cli --export-ansi tree.ans              # write ANSI-coloured to file
 bonsai-cli --seed 42 --mode blossom --export spring.txt
 ```
 
