@@ -8,11 +8,21 @@ use ratatui::crossterm::{
 };
 use ratatui::{backend::CrosstermBackend, Terminal};
 
-use crate::{app::App, cli::{Mode, Style}, theme::Theme, ui};
+use crate::{
+    app::App,
+    cli::{Mode, Style},
+    theme::Theme,
+    ui,
+};
 
 const TICK_MS: u64 = 100;
 
-pub fn run(seed: u64, mode: Mode, style: Style, theme: Box<dyn Theme>) -> Result<(), Box<dyn std::error::Error>> {
+pub fn run(
+    seed: u64,
+    mode: Mode,
+    style: Style,
+    theme: Box<dyn Theme>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut terminal = setup()?;
     let mut app = App::new(seed, mode, style, theme);
     let result = event_loop(&mut terminal, &mut app);

@@ -80,7 +80,15 @@ impl Theme for MonsteraTheme {
             let n_lobes = 2 + (i + seed as usize) % 2;
             draw_frontal_leaf(
                 &mut scene,
-                &LeafParams { cx: leaf_cx, cy: leaf_cy, rx, ry, n_lobes, leaf_idx: i, seed },
+                &LeafParams {
+                    cx: leaf_cx,
+                    cy: leaf_cy,
+                    rx,
+                    ry,
+                    n_lobes,
+                    leaf_idx: i,
+                    seed,
+                },
                 &palette,
             );
         }
@@ -110,7 +118,10 @@ impl Theme for MonsteraTheme {
     }
 
     fn turtle_config(&self, _tree_height: usize) -> TurtleConfig {
-        TurtleConfig { step_len: 1.0, angle_deg: 50.0 }
+        TurtleConfig {
+            step_len: 1.0,
+            angle_deg: 50.0,
+        }
     }
 
     fn leaf_chars(&self) -> &'static [char] {
@@ -152,10 +163,10 @@ fn palette_for_mode(mode: &Mode) -> Palette {
     match mode {
         Mode::Standard | Mode::Season => Palette {
             leaves: vec![
-                (18, 85, 30),   // very dark forest green
-                (30, 115, 50),  // rich mid-green
-                (50, 150, 70),  // bright green
-                (75, 180, 90),  // light green highlight
+                (18, 85, 30),  // very dark forest green
+                (30, 115, 50), // rich mid-green
+                (50, 150, 70), // bright green
+                (75, 180, 90), // light green highlight
             ],
             trunk,
         },
@@ -202,13 +213,7 @@ struct LeafParams {
 }
 
 /// Horizontal petiole from stalk to the leaf base (both at `row`).
-fn draw_petiole(
-    scene: &mut Scene,
-    stalk_x: usize,
-    row: usize,
-    leaf_cx: usize,
-    palette: &Palette,
-) {
+fn draw_petiole(scene: &mut Scene, stalk_x: usize, row: usize, leaf_cx: usize, palette: &Palette) {
     let (x_from, x_to) = if leaf_cx > stalk_x {
         (stalk_x + 1, leaf_cx.saturating_sub(1))
     } else {
@@ -243,7 +248,15 @@ fn draw_petiole(
 ///   • Inner zone (0.2 < dist < 0.65): ~15 % cells left empty as fenestrations
 ///   • Vertical midrib at col == cx
 fn draw_frontal_leaf(scene: &mut Scene, p: &LeafParams, palette: &Palette) {
-    let LeafParams { cx, cy, rx, ry, n_lobes, leaf_idx, seed } = *p;
+    let LeafParams {
+        cx,
+        cy,
+        rx,
+        ry,
+        n_lobes,
+        leaf_idx,
+        seed,
+    } = *p;
     let rx_f = rx as f64;
     let ry_f = ry as f64;
 
@@ -299,7 +312,10 @@ fn draw_frontal_leaf(scene: &mut Scene, p: &LeafParams, palette: &Palette) {
                     ch,
                     fg: palette.leaf_color(shade),
                     layer: Layer::Leaf,
-                    variant_idx: (row.wrapping_mul(7).wrapping_add(col.wrapping_mul(13)).wrapping_add(leaf_idx))
+                    variant_idx: (row
+                        .wrapping_mul(7)
+                        .wrapping_add(col.wrapping_mul(13))
+                        .wrapping_add(leaf_idx))
                         % LEAF_CHARS.len(),
                 },
             );
@@ -441,7 +457,10 @@ mod tests {
             .iter()
             .flatten()
             .any(|c| matches!(c, Some(sc) if sc.layer == Layer::Trunk));
-        assert!(has_trunk, "Monstera must have a central stalk (Trunk cells)");
+        assert!(
+            has_trunk,
+            "Monstera must have a central stalk (Trunk cells)"
+        );
     }
 
     #[test]
@@ -460,7 +479,10 @@ mod tests {
         let count = |s: &Scene| s.cells.iter().flatten().filter(|c| c.is_some()).count();
         let small = MonsteraTheme.generate(42, 100, 40, &Mode::Standard, 0);
         let full = MonsteraTheme.generate(42, 100, 40, &Mode::Standard, 5);
-        assert!(count(&full) > count(&small), "more growth steps should fill more cells");
+        assert!(
+            count(&full) > count(&small),
+            "more growth steps should fill more cells"
+        );
     }
 
     #[test]
@@ -479,7 +501,10 @@ mod tests {
             .flatten()
             .map(|c| c.as_ref().map(|s| s.ch))
             .collect();
-        assert_ne!(chars_m, chars_b, "Monstera and Bonsai must produce different scenes");
+        assert_ne!(
+            chars_m, chars_b,
+            "Monstera and Bonsai must produce different scenes"
+        );
     }
 
     #[test]
@@ -492,7 +517,11 @@ mod tests {
             .flatten()
             .find(|c| matches!(c, Some(sc) if sc.layer == Layer::Trunk));
         if let Some(Some(sc)) = stalk_cell {
-            assert!(sc.fg.0 > sc.fg.1, "trunk should be brownish (R > G), got {:?}", sc.fg);
+            assert!(
+                sc.fg.0 > sc.fg.1,
+                "trunk should be brownish (R > G), got {:?}",
+                sc.fg
+            );
         }
     }
 
@@ -524,8 +553,18 @@ mod tests {
     fn monstera_generate_is_deterministic() {
         let a = MonsteraTheme.generate(42, 100, 40, &Mode::Standard, 4);
         let b = MonsteraTheme.generate(42, 100, 40, &Mode::Standard, 4);
-        let ca: Vec<_> = a.cells.iter().flatten().map(|c| c.as_ref().map(|s| s.ch)).collect();
-        let cb: Vec<_> = b.cells.iter().flatten().map(|c| c.as_ref().map(|s| s.ch)).collect();
+        let ca: Vec<_> = a
+            .cells
+            .iter()
+            .flatten()
+            .map(|c| c.as_ref().map(|s| s.ch))
+            .collect();
+        let cb: Vec<_> = b
+            .cells
+            .iter()
+            .flatten()
+            .map(|c| c.as_ref().map(|s| s.ch))
+            .collect();
         assert_eq!(ca, cb, "generate() must be deterministic for the same seed");
     }
 }

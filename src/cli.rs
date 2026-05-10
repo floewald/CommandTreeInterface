@@ -64,6 +64,7 @@ pub enum Mode {
 pub enum Theme {
     Bonsai,
     Monstera,
+    Tree,
 }
 
 #[derive(ValueEnum, Debug, Clone, PartialEq)]

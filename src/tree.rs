@@ -83,7 +83,7 @@ pub fn day_of_year_today() -> usize {
 #[allow(dead_code)]
 pub fn nature_fact_today() -> &'static str {
     use crate::theme::Theme;
-    crate::themes::BonsaiTheme.info_fact()
+    crate::themes::TreeTheme.info_fact()
 }
 
 /// Compute a leaf scatter overlay for a grid: each Leaf cell sprays neighbouring
@@ -95,7 +95,15 @@ pub fn compute_leaf_overlay(grid: &Grid, rng: &mut StdRng) -> Vec<Vec<Option<usi
     for row in 0..grid.height {
         for col in 0..grid.width {
             if grid.cells[row][col] == Some(CellKind::Leaf) {
-                scatter_leaves(&mut overlay, row, col, grid.width, grid.height, rng, &mut counter);
+                scatter_leaves(
+                    &mut overlay,
+                    row,
+                    col,
+                    grid.width,
+                    grid.height,
+                    rng,
+                    &mut counter,
+                );
             }
         }
     }
@@ -164,7 +172,7 @@ fn build_scene(width: u16, height: u16, seed: u64, palette: &Palette) -> String 
 
     // Decoration comes from the theme — single source of truth.
     use crate::theme::Theme;
-    let dec = crate::themes::BonsaiTheme.decoration();
+    let dec = crate::themes::TreeTheme.decoration();
 
     let (pr, pg, pb) = dec.pot_color;
     let pot_lines: Vec<String> = dec
@@ -187,7 +195,11 @@ fn build_scene(width: u16, height: u16, seed: u64, palette: &Palette) -> String 
         out.push('\n');
     }
 
-    let pot_max_width = pot_lines.iter().map(|l| visible_width(l)).max().unwrap_or(0);
+    let pot_max_width = pot_lines
+        .iter()
+        .map(|l| visible_width(l))
+        .max()
+        .unwrap_or(0);
     let pot_offset = (width as usize).saturating_sub(pot_max_width) / 2;
     for line in &pot_lines {
         out.push_str(&" ".repeat(pot_offset));
@@ -199,7 +211,12 @@ fn build_scene(width: u16, height: u16, seed: u64, palette: &Palette) -> String 
         .map(|i| dec.ground_chars[i % dec.ground_chars.len()])
         .collect();
     for &(r, g, b) in dec.ground_colors {
-        out.push_str(&format!("{}{}{}\n", ansi_fg(r, g, b), ground_str, ansi_reset()));
+        out.push_str(&format!(
+            "{}{}{}\n",
+            ansi_fg(r, g, b),
+            ground_str,
+            ansi_reset()
+        ));
     }
 
     out.push_str(&info_line);
@@ -305,12 +322,12 @@ pub fn visible_width(s: &str) -> usize {
 fn build_info_panel(term_width: u16) -> String {
     use crate::theme::Theme;
     let (day, month) = day_and_month_today();
-    let fact = crate::themes::BonsaiTheme.info_fact();
-    let title_text = crate::themes::BonsaiTheme.info_title();
+    let fact = crate::themes::TreeTheme.info_fact();
+    let title_text = crate::themes::TreeTheme.info_title();
     let moon = crate::moon::current();
 
     let tw = term_width as usize;
-    let inner_w = tw.saturating_sub(2);   // chars between ┌ and ┐
+    let inner_w = tw.saturating_sub(2); // chars between ┌ and ┐
     let content_w = tw.saturating_sub(4); // chars for "│ {content} │"
 
     // Top border: ┌─ DD/MM TITLE ───────────────── ○ Moon Name ─┐
@@ -408,21 +425,30 @@ mod tests {
     fn blossom_mode_produces_different_output_than_standard() {
         let standard = render(80, 24, 42, Mode::Standard, ColorDepth::True);
         let blossom = render(80, 24, 42, Mode::Blossom, ColorDepth::True);
-        assert_ne!(standard, blossom, "blossom mode should have different colors than standard");
+        assert_ne!(
+            standard, blossom,
+            "blossom mode should have different colors than standard"
+        );
     }
 
     #[test]
     fn autumn_mode_produces_different_output_than_standard() {
         let standard = render(80, 24, 42, Mode::Standard, ColorDepth::True);
         let autumn = render(80, 24, 42, Mode::Autumn, ColorDepth::True);
-        assert_ne!(standard, autumn, "autumn mode should have different colors than standard");
+        assert_ne!(
+            standard, autumn,
+            "autumn mode should have different colors than standard"
+        );
     }
 
     #[test]
     fn winter_mode_produces_different_output_than_standard() {
         let standard = render(80, 24, 42, Mode::Standard, ColorDepth::True);
         let winter = render(80, 24, 42, Mode::Winter, ColorDepth::True);
-        assert_ne!(standard, winter, "winter mode should have different colors than standard");
+        assert_ne!(
+            standard, winter,
+            "winter mode should have different colors than standard"
+        );
     }
 
     #[test]
@@ -444,7 +470,10 @@ mod tests {
     fn color_off_still_contains_tree_chars() {
         let output = render(80, 24, 42, Mode::Standard, ColorDepth::Off);
         let has_leaf = ['&', '@', '%', '#'].iter().any(|c| output.contains(*c));
-        assert!(has_leaf, "color-off output should still contain tree characters");
+        assert!(
+            has_leaf,
+            "color-off output should still contain tree characters"
+        );
     }
 
     #[test]

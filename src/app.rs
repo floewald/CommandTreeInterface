@@ -41,9 +41,7 @@ impl App {
 
     pub fn on_tick(&mut self) {
         self.tick = self.tick.wrapping_add(1);
-        if self.phase == AnimPhase::Growing
-            && self.tick.is_multiple_of(GROWTH_TICKS_PER_STEP)
-        {
+        if self.phase == AnimPhase::Growing && self.tick.is_multiple_of(GROWTH_TICKS_PER_STEP) {
             if self.growth_step + 1 < MAX_ITER {
                 self.growth_step += 1;
             } else {
@@ -65,9 +63,9 @@ impl App {
 
     pub fn cycle_style(&mut self) {
         self.style = match self.style {
-            Style::Upright   => Style::Wide,
-            Style::Wide      => Style::Cascade,
-            Style::Cascade   => Style::Windswept,
+            Style::Upright => Style::Wide,
+            Style::Wide => Style::Cascade,
+            Style::Cascade => Style::Windswept,
             Style::Windswept => Style::Upright,
         };
     }
@@ -147,7 +145,11 @@ mod tests {
         for _ in 0..5 {
             app.cycle_mode();
         }
-        assert_eq!(app.mode, Mode::Standard, "five cycles should return to Standard");
+        assert_eq!(
+            app.mode,
+            Mode::Standard,
+            "five cycles should return to Standard"
+        );
     }
 
     #[test]

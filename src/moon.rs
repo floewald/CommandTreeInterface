@@ -13,14 +13,38 @@ pub struct MoonPhase {
 
 // 8 equal slices of the synodic month, indexed 0-7 starting at new moon.
 static PHASES: [MoonPhase; 8] = [
-    MoonPhase { name: "New Moon",        symbol: "○" },
-    MoonPhase { name: "Wax. Crescent",   symbol: "◑" },
-    MoonPhase { name: "First Quarter",   symbol: "◑" },
-    MoonPhase { name: "Wax. Gibbous",    symbol: "●" },
-    MoonPhase { name: "Full Moon",       symbol: "●" },
-    MoonPhase { name: "Wan. Gibbous",    symbol: "◐" },
-    MoonPhase { name: "Last Quarter",    symbol: "◐" },
-    MoonPhase { name: "Wan. Crescent",   symbol: "○" },
+    MoonPhase {
+        name: "New Moon",
+        symbol: "○",
+    },
+    MoonPhase {
+        name: "Wax. Crescent",
+        symbol: "◑",
+    },
+    MoonPhase {
+        name: "First Quarter",
+        symbol: "◑",
+    },
+    MoonPhase {
+        name: "Wax. Gibbous",
+        symbol: "●",
+    },
+    MoonPhase {
+        name: "Full Moon",
+        symbol: "●",
+    },
+    MoonPhase {
+        name: "Wan. Gibbous",
+        symbol: "◐",
+    },
+    MoonPhase {
+        name: "Last Quarter",
+        symbol: "◐",
+    },
+    MoonPhase {
+        name: "Wan. Crescent",
+        symbol: "○",
+    },
 ];
 
 pub fn current() -> MoonPhase {
