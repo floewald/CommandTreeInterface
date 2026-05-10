@@ -106,26 +106,27 @@ fn bonsai_turtle_config(tree_height: usize, style: Style) -> TurtleConfig {
         Style::Upright => TurtleConfig {
             step_len: (base * 1.1).max(1.5),
             angle_deg: 28.0,
-            start_y_frac: 0.88,
+            start_y_frac: 0.82,
         },
         Style::Wide => TurtleConfig {
-            // 45° so level-2 sub-branches land at 90° (horizontal);
-            // larger step so those arms reach the screen edges.
+            // 45° so level-2 sub-branches land at 90° (horizontal) and
+            // level-3 children at 135° (downward). Start at 65% so those
+            // 135° branches droop visibly below the canopy before clipping.
             step_len: (base * 1.6).max(2.0),
             angle_deg: 45.0,
-            // Start higher so drooping branches (135°) have room below.
-            start_y_frac: 0.80,
+            start_y_frac: 0.65,
         },
         Style::Cascade => TurtleConfig {
-            step_len: (base * 1.3).max(1.5),
-            angle_deg: 38.0,
-            // Most room for cascade branches going well below trunk base.
-            start_y_frac: 0.72,
+            // 40° + start at 55% gives dramatic downward cascade branches
+            // that extend well below the main canopy toward the pot.
+            step_len: (base * 1.4).max(1.5),
+            angle_deg: 40.0,
+            start_y_frac: 0.55,
         },
         Style::Windswept => TurtleConfig {
             step_len: (base * 1.1).max(1.5),
             angle_deg: 22.0,
-            start_y_frac: 0.88,
+            start_y_frac: 0.82,
         },
     }
 }
@@ -175,15 +176,18 @@ fn scene_cell(
     col: usize,
     seed: u64,
 ) -> Option<SceneCell> {
-    // Leaf overlay wins.
+    // Leaf overlay wins, but never hides the trunk — trunk is always visible
+    // so the connection between tree and pot is never broken.
     if let Some(idx) = overlay[row][col] {
-        let shade = (row + col) % palette.leaves.len();
-        return Some(SceneCell {
-            ch: LEAF_CHARS[idx % LEAF_CHARS.len()],
-            fg: palette.leaf_color(shade),
-            layer: Layer::Leaf,
-            variant_idx: idx,
-        });
+        if grid.cells[row][col] != Some(CellKind::Trunk) {
+            let shade = (row + col) % palette.leaves.len();
+            return Some(SceneCell {
+                ch: LEAF_CHARS[idx % LEAF_CHARS.len()],
+                fg: palette.leaf_color(shade),
+                layer: Layer::Leaf,
+                variant_idx: idx,
+            });
+        }
     }
 
     let depth = grid.branch_depth[row][col] as usize;
@@ -536,5 +540,75 @@ mod tests {
                 _ => false,
             });
         assert!(differs, "modes should produce different leaf colours");
+    }
+
+    /// The trunk must reach the very bottom of the scene for every style so
+    /// there is no visual gap between the tree and the pot.
+    #[test]
+    fn trunk_connects_to_scene_bottom_for_all_styles() {
+        let width = 100usize;
+        let height = 40usize;
+        let cx = width / 2;
+        let bottom = height - 1;
+
+        for style in [
+            Style::Upright,
+            Style::Wide,
+            Style::Cascade,
+            Style::Windswept,
+        ] {
+            let scene = BonsaiTheme.generate_styled(42, width, height, &Mode::Standard, 4, style);
+
+            let has_trunk_at_bottom = scene.cells[bottom][cx]
+                .as_ref()
+                .map(|c| c.layer == Layer::Trunk)
+                .unwrap_or(false);
+
+            assert!(
+                has_trunk_at_bottom,
+                "style {style:?}: no trunk cell at scene bottom (row {bottom}, col {cx}) \
+                 — gap between tree and pot"
+            );
+        }
+    }
+
+    /// No row in the trunk column (cx) between the trunk-start row and the
+    /// bottom should be completely empty — every row must have at least a
+    /// trunk cell there.
+    #[test]
+    fn trunk_column_has_no_gaps() {
+        let width = 100usize;
+        let height = 40usize;
+        let cx = width / 2;
+
+        for style in [
+            Style::Upright,
+            Style::Wide,
+            Style::Cascade,
+            Style::Windswept,
+        ] {
+            let scene = BonsaiTheme.generate_styled(42, width, height, &Mode::Standard, 4, style);
+
+            // Find the topmost trunk cell in the centre column.
+            let trunk_top = (0..height)
+                .find(|&r| {
+                    scene.cells[r][cx]
+                        .as_ref()
+                        .map(|c| c.layer == Layer::Trunk)
+                        .unwrap_or(false)
+                })
+                .unwrap_or(height);
+
+            // Every row from trunk_top to the bottom must have SOME cell
+            // (trunk or branch — leaf overlay may appear but shouldn't leave
+            // a blank gap in the trunk column).
+            for row in trunk_top..height {
+                assert!(
+                    scene.cells[row][cx].is_some(),
+                    "style {style:?}: empty cell at row {row} col {cx} — \
+                     trunk column has a gap"
+                );
+            }
+        }
     }
 }

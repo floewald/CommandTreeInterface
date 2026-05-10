@@ -65,9 +65,12 @@ pub fn interpret(lstring: &str, width: usize, height: usize, cfg: &TurtleConfig)
     let mut grid = Grid::new(width, height);
     let angle_rad = cfg.angle_deg * PI / 180.0;
 
+    let start_x = width as f64 / 2.0;
+    let start_y = (height as f64) * cfg.start_y_frac;
+
     let mut state = State {
-        x: width as f64 / 2.0,
-        y: (height as f64) * cfg.start_y_frac,
+        x: start_x,
+        y: start_y,
         angle: -PI / 2.0,
     };
     let mut stack: Vec<State> = Vec::new();
@@ -106,6 +109,15 @@ pub fn interpret(lstring: &str, width: usize, height: usize, cfg: &TurtleConfig)
             }
             _ => {}
         }
+    }
+
+    // Fill trunk from the turtle's start position down to the grid bottom.
+    // When start_y_frac < 1.0 the L-system only draws upward from start_y,
+    // leaving an empty gap between start_y and the scene bottom (i.e. the pot).
+    let start_row = start_y.round() as isize;
+    let bottom_row = height.saturating_sub(1) as isize;
+    for row in start_row..=bottom_row {
+        grid.set_depth(start_x, row as f64, CellKind::Trunk, 0);
     }
 
     grid
@@ -281,6 +293,45 @@ mod tests {
         let rules = sys.rules_for('X');
         let has_droop = rules.iter().any(|r| r.contains("++") || r.contains("--"));
         assert!(has_droop, "bonsai theme lsystem should have drooping rules");
+    }
+
+    #[test]
+    fn trunk_fills_from_start_y_to_bottom_when_start_y_frac_less_than_one() {
+        let height = 20usize;
+        let width = 40usize;
+        let cfg = TurtleConfig {
+            step_len: 2.0,
+            angle_deg: 25.0,
+            start_y_frac: 0.70,
+        };
+        // "X" draws nothing itself — we're testing the post-loop trunk fill only.
+        let grid = interpret("X", width, height, &cfg);
+
+        let cx = width / 2;
+        let start_row = (height as f64 * 0.70).round() as usize;
+
+        for row in start_row..height {
+            assert_eq!(
+                grid.cells[row][cx],
+                Some(CellKind::Trunk),
+                "row {row} at cx={cx} should be filled with trunk (start_y_frac=0.70)"
+            );
+        }
+    }
+
+    #[test]
+    fn trunk_base_always_present_at_grid_bottom() {
+        // Even with the default start_y_frac=0.99, the very bottom row must
+        // have a trunk cell at the centre column.
+        let cfg = TurtleConfig::default();
+        let grid = interpret("F", 40, 20, &cfg);
+        let cx = 40 / 2;
+        let bottom = 19usize;
+        assert_eq!(
+            grid.cells[bottom][cx],
+            Some(CellKind::Trunk),
+            "bottom row centre should always be trunk"
+        );
     }
 
     #[test]
