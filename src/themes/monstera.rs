@@ -121,6 +121,7 @@ impl Theme for MonsteraTheme {
         TurtleConfig {
             step_len: 1.0,
             angle_deg: 50.0,
+            ..Default::default()
         }
     }
 

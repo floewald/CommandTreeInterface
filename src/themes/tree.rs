@@ -40,6 +40,7 @@ impl Theme for TreeTheme {
         TurtleConfig {
             step_len: step_len.max(1.0),
             angle_deg: 25.0,
+            ..Default::default()
         }
     }
 
@@ -124,20 +125,22 @@ fn styled_turtle_config(tree_height: usize, style: TreeStyle) -> TurtleConfig {
         TreeStyle::Upright => TurtleConfig {
             step_len: base_step.max(1.0),
             angle_deg: 25.0,
+            ..Default::default()
         },
         TreeStyle::Wide => TurtleConfig {
-            // 45° chosen so level-2 sub-branches land at exactly 90° (horizontal).
-            // Large step so those horizontal arms reach the screen edges.
             step_len: (base_step * 1.8).max(1.0),
             angle_deg: 45.0,
+            ..Default::default()
         },
         TreeStyle::Cascade => TurtleConfig {
             step_len: base_step.max(1.0),
-            angle_deg: 30.0, // wider angle + initial angle shift → cascade look
+            angle_deg: 30.0,
+            ..Default::default()
         },
         TreeStyle::Windswept => TurtleConfig {
             step_len: base_step.max(1.0),
-            angle_deg: 20.0, // narrow angle, asymmetric rules give the swept feel
+            angle_deg: 20.0,
+            ..Default::default()
         },
     }
 }
