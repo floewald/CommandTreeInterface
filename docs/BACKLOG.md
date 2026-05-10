@@ -358,7 +358,7 @@ second L-system theme. Architecture refactor to unblock geometric themes.
   - Tropical houseplant facts database (~40 entries)
   - Requires B-110 (uses `generate()` API)
 
-**Deliverable:** `bonsai-cli --style wide`, `bonsai-cli --theme monstera`
+**Deliverable:** `tcafe --style wide`, `tcafe --theme monstera`
 
 ---
 
@@ -385,13 +385,96 @@ Both require B-110.
   - Shinto / shrine facts database
   - Decoration: gravel ground (`.` chars in grey), torii casts no pot
 
-**Deliverable:** `bonsai-cli --theme temple`, `bonsai-cli --theme torii`
+**Deliverable:** `tcafe --theme temple`, `tcafe --theme torii`
+
+---
+
+## Iteration 9 — Cosy Scenes (Static Geometric)
+
+**Goal:** Three geometric themes that are visually complete without animation.
+All require B-110. Rename binary from `bonsai-cli` → `tcafe` (B-120).
+
+### Issues
+
+- [ ] **B-120** — Rename project: `bonsai-cli` → `terminal-cafe` / binary `tcafe`
+  - Cargo.toml: name, description, repository URL
+  - README: new name, updated theme list, updated install instructions
+  - GitHub repository rename: `CommandTreeInterface` → `terminal-cafe`
+  - cli.rs binary name in clap command attribute
+  - All `--theme` deliverables below use `tcafe`
+
+- [ ] **B-121** — Bubble tea theme
+  - Tall glass with wide straw, tapioca pearls at the base
+  - Pearl chars: `○ ● ◦` in varied brown/cream tones; straw: `│` in coloured stripe
+  - Tea body: amber/brown gradient fading upward to lighter foam
+  - Optional: bubbles rising slowly up the straw (idle animation via variant_idx)
+  - Info: tea culture / bubble tea origin facts (~30 entries)
+  - Decoration: coaster below the glass (flat dark circles)
+
+- [ ] **B-122** — Mount Fuji theme
+  - Symmetric triangular silhouette, snow cap, optional cloud band mid-mountain
+  - Growth animation: mountain appears bottom to top, snow cap last
+  - Optional: cherry blossom trees at the base (reuse BonsaiTheme L-system,
+    blossom mode palette) — these grow during final growth_step
+  - Colours: near-black outline, white snow `rgb(240,245,255)`, slate blue sky
+  - Info: Japanese geography / nature / Mount Fuji facts (~30 entries)
+  - Decoration: torii silhouette at base (optional, small)
+
+- [ ] **B-123** — Gingerbread theme
+  - Gingerbread house silhouette: walls, roof with icing drips, door, windows
+  - Warm brown `rgb(139,90,43)` walls, white icing `#FFFFFF` trim, candy accents
+  - Seasonal flag: auto-selects in December (or `--mode season` for December mapping)
+  - Growth animation: house builds left-to-right, icing drips appear last
+  - Info: holiday / baking / Christmas tradition facts (~30 entries)
+  - Decoration: snow-dusted ground (white `*` and `.` chars)
+
+**Deliverable:** `tcafe --theme bubble-tea`, `tcafe --theme fuji`,
+               `tcafe --theme gingerbread`
+
+---
+
+## Iteration 10 — Animated Cosy Scenes
+
+**Goal:** Two themes where animation IS the main event — steam and flame.
+Requires fleshed-out Animation trait (extend B-Animation stub from theme.rs)
+and the `generate()` API from B-110.
+
+### Issues
+
+- [ ] **B-124** — Animation layer: scene-level particle effects
+  - Extend `Animation` trait with `tick(scene: &mut Scene, tick: u64)`
+  - Particles: a position + char variant that changes each tick
+  - Built-in particle types: `Rising` (steam/bubbles), `Flicker` (flame)
+  - `Rising`: chars drift upward one row every N ticks, new ones spawn at base
+  - `Flicker`: char cycles through flame variants `▲ ∧ ^ ~` at ~3Hz
+  - Theme's `animations()` method returns active particle systems
+  - Renderer applies animations on top of the base Scene each draw
+
+- [ ] **B-125** — Coffee mug theme
+  - Ceramic mug with handle, coffee surface visible from above
+  - Steam: 2–3 wavy rising columns of `~` `≈` `~` chars above the rim
+  - Animation: steam chars shift upward each second, fade at top (variant_idx)
+  - Colours: dark espresso brown, cream ceramic, warm grey steam
+  - Info: coffee culture / espresso origin / café facts (~30 entries)
+  - Decoration: saucer below the mug, spoon on the right
+
+- [ ] **B-126** — Birthday cake theme
+  - Multi-tiered cake with icing layers and a single lit candle
+  - Candle flame: `▲` chars in yellow/orange, flickers between variants
+  - Flame "leans" — wind direction biases which flame variant appears
+    (idle animation uses tick + slight horizontal offset to simulate breeze)
+  - Growth animation: tiers stack bottom to top; candle appears last; flame ignites
+  - Colours: pastel cake layers, white icing, golden candle flame
+  - Info: celebration / birthday / cake culture facts (~30 entries)
+  - Decoration: plate below the cake, confetti scatter on ground
+
+**Deliverable:** `tcafe --theme coffee`, `tcafe --theme cake`
 
 ---
 
 ## Future Backlog (Unprioritized)
 
-- [ ] **B-100** — Mountain landscape theme
+- [ ] **B-100** — Mountain landscape / valley scene
 - [ ] **B-101** — Zen garden theme (raked sand + stones)
 - [ ] **B-102** — Go language port (parallel impl)
 - [ ] **B-103** — Plugin system (Lua/WASM for custom themes)
@@ -399,10 +482,10 @@ Both require B-110.
 - [ ] **B-105** — Network mode (share trees via URL/seed)
 - [ ] **B-106** — Screensaver mode (cycle themes/seeds endlessly)
 - [ ] **B-107** — Pomodoro timer integration (tree grows during focus session)
-- [ ] **B-108** — Weather integration (wttr.in, no API key)
+- [ ] **B-108** — Weather integration (wttr.in, no API key) — influences mode
 - [ ] **B-109** — Sound integration (terminal bell patterns — experimental)
-- [ ] **B-115** — Particle animations: falling leaves (B-043), petals (B-044),
-                   snow (B-045), seasonal transitions (B-046)
+- [ ] **B-115** — Particle animations for bonsai: falling leaves (autumn),
+                   petals (blossom), snow (winter), seasonal transitions
 
 ---
 
@@ -419,3 +502,5 @@ Both require B-110.
 | 6 — Polish | Done (B-066 deferred) | Week 10-11 |
 | 7 — Tree Variety & Monstera | Not started | — |
 | 8 — Japanese Themes | Not started | — |
+| 9 — Cosy Scenes (static) | Not started | — |
+| 10 — Animated Scenes | Not started | — |

@@ -1,10 +1,11 @@
-# bonsai-cli
+# terminal-cafe (tcafe)
 
-Procedurally generated ASCII bonsai trees for your terminal.
+Cosy ASCII art scenes for your terminal — procedurally generated, seed-reproducible,
+and gently animated. A bonsai tree, a coffee mug, a bubble tea, a torii gate. Press
+`?` to see controls.
 
-Each run grows a unique tree from a seed using an L-system algorithm, renders
-it with ANSI truecolor, and displays a daily nature fact. The tree grows
-visibly on startup and gently rustles in the breeze while you watch.
+> **Note:** the binary is currently named `bonsai-cli` while the rename to `tcafe`
+> is in progress (B-120).
 
 ---
 
@@ -18,8 +19,27 @@ Or install from source:
 
 ```bash
 cargo install --path .
-bonsai-cli
+bonsai-cli          # will become: tcafe
 ```
+
+---
+
+## Themes
+
+Select with `--theme <name>`. All themes support `--seed`, `--mode`, and the
+interactive controls below.
+
+| Theme | Description | Status |
+|-------|-------------|--------|
+| `bonsai` | Procedural ASCII bonsai tree — the original | **Available** |
+| `monstera` | Tropical houseplant, wide spreading leaves | Planned (Iter 7) |
+| `temple` | Japanese pagoda, tiers build bottom-to-top | Planned (Iter 8) |
+| `torii` | Vermillion shrine gate with optional sakura | Planned (Iter 8) |
+| `bubble-tea` | Tall glass, straw, floating tapioca pearls | Planned (Iter 9) |
+| `fuji` | Mount Fuji silhouette with cherry blossoms | Planned (Iter 9) |
+| `gingerbread` | Gingerbread house, auto-selects in December | Planned (Iter 9) |
+| `coffee` | Ceramic mug with rising steam animation | Planned (Iter 10) |
+| `cake` | Birthday cake, candle flame blows in the breeze | Planned (Iter 10) |
 
 ---
 
@@ -27,13 +47,14 @@ bonsai-cli
 
 | Flag | Default | Description |
 |------|---------|-------------|
+| `--theme <THEME>` | `bonsai` | Visual theme — see table above |
 | `--mode <MODE>` | `standard` | Colour palette — see [Modes](#modes) |
-| `--seed <u64>` | current time | Reproducible tree — same seed, same tree |
+| `--style <STYLE>` | `upright` | Tree silhouette (bonsai only) — see [Styles](#bonsai-styles) |
+| `--seed <u64>` | current time | Reproducible output — same seed, same scene |
 | `--static-mode` | off | Print one frame to stdout, no TUI, no animation |
-| `--theme <THEME>` | `bonsai` | Visual theme (`bonsai` is the only built-in for now) |
 | `--color <DEPTH>` | `auto` | Colour depth override — see [Colour depth](#colour-depth) |
-| `--export <FILE>` | — | Write plain ASCII (no colour) to a file and exit |
-| `--export-ansi <FILE>` | — | Write ANSI-coloured output to a file and exit |
+| `--export <FILE>` | — | Write plain ASCII (no colour) to file and exit |
+| `--export-ansi <FILE>` | — | Write ANSI-coloured output to file and exit |
 | `--help` | — | Print help |
 | `--version` | — | Print version |
 
@@ -45,11 +66,11 @@ Select with `--mode <name>` or cycle live with `m` in the TUI.
 
 | Mode | Palette | Notes |
 |------|---------|-------|
-| `standard` | Multi-tone greens, golden trunk | Default — works year-round |
-| `blossom` | Hot pink, deep pink, lavender | Sakura / spring cherry |
-| `autumn` | Crimson, orange, gold, saddle brown | Warm thinning canopy |
-| `winter` | Powder blue, ice white, grey trunk | Bare, frosted look |
-| `season` | Auto | Picks based on the current calendar month |
+| `standard` | Multi-tone greens, golden trunk | Default |
+| `blossom` | Hot pink, deep pink, lavender | Sakura / spring |
+| `autumn` | Crimson, orange, gold, brown | Warm thinning canopy |
+| `winter` | Powder blue, ice white, grey trunk | Bare, frosted |
+| `season` | Auto | Picks based on current calendar month |
 
 `season` mapping (northern hemisphere):
 - March–May → blossom
@@ -59,17 +80,30 @@ Select with `--mode <name>` or cycle live with `m` in the TUI.
 
 ---
 
+## Bonsai styles
+
+Select with `--style <name>` or cycle live with `v` in the TUI. *(Planned — Iter 7)*
+
+| Style | Angle | Silhouette |
+|-------|-------|-----------|
+| `upright` | 25° | Tall, classic formal upright — current default |
+| `wide` | 45° | Short, broad spreading canopy |
+| `cascade` | 25° | Trunk leans past the pot rim |
+| `windswept` | 20° | Swept asymmetrically to one side |
+
+---
+
 ## Interactive controls (TUI mode)
 
-Press `?` inside the app to show the overlay. All keys work immediately
-without Enter.
+Press `?` inside the app to show the overlay.
 
 | Key | Action |
 |-----|--------|
-| `r` | New tree — picks a fresh random seed and replays growth |
+| `r` | New scene — picks a fresh random seed and replays growth |
 | `m` | Cycle colour mode (Standard → Blossom → Autumn → Winter → Season) |
+| `v` | Cycle tree style (bonsai only — Upright → Wide → Cascade → Windswept) |
 | `g` | Replay the growth animation from the beginning |
-| `s` | Toggle the info panel (tree expands to fill the freed space) |
+| `s` | Toggle the info panel |
 | `?` | Toggle this help overlay |
 | `q` / `Esc` / `Ctrl+C` | Quit |
 
@@ -77,52 +111,38 @@ without Enter.
 
 ## Colour depth
 
-`--color auto` detects support from the `COLORTERM` and `TERM` environment
-variables. Override when detection is wrong:
+`--color auto` detects from `$COLORTERM` / `$TERM` environment variables.
 
 | Value | Effect |
 |-------|--------|
-| `auto` | Detect from `$COLORTERM` / `$TERM` |
+| `auto` | Detect from environment |
 | `true` | Force 24-bit truecolor |
-| `256` | Force xterm 256-colour palette |
-| `16` | 16-colour fallback (currently maps to 256) |
+| `256` | Force xterm 256-colour |
+| `16` | 16-colour fallback |
 | `none` | Plain ASCII — no colour codes at all |
 
 ---
 
 ## Static mode and export
 
-`--static-mode` renders a single frame to stdout without entering the
-alternate screen. Useful for piping or previewing in scripts:
-
 ```bash
 bonsai-cli --static-mode --seed 42 --mode autumn
 bonsai-cli --static-mode --color none   # plain ASCII, no escape codes
-```
-
-`--export` and `--export-ansi` write to a file and exit without opening the
-TUI. The seed, mode, and colour flags all apply:
-
-```bash
-bonsai-cli --export tree.txt                   # plain ASCII
-bonsai-cli --export-ansi tree.ans              # with ANSI colour codes
+bonsai-cli --export tree.txt            # write plain ASCII to file
+bonsai-cli --export-ansi tree.ans       # write ANSI-coloured to file
 bonsai-cli --seed 42 --mode blossom --export spring.txt
 ```
 
 ---
 
-## Reproducible trees
+## Reproducible scenes
 
-Every tree is fully determined by its seed. Use `--seed` to save and share
-specific trees:
+Every scene is fully determined by its seed:
 
 ```bash
 bonsai-cli --seed 1234567890
 bonsai-cli --seed 1234567890 --mode blossom   # same shape, different colours
 ```
-
-The default seed is the current Unix timestamp in seconds, so each run
-produces a unique tree.
 
 ---
 
@@ -132,7 +152,7 @@ Requires Rust stable (see `rust-toolchain.toml`):
 
 ```bash
 git clone <repo>
-cd bonsai-cli
+cd terminal-cafe        # currently: CommandTreeInterface
 cargo build --release
 ./target/release/bonsai-cli
 ```
@@ -144,15 +164,6 @@ cargo test
 cargo clippy -- -D warnings
 cargo fmt --check
 ```
-
----
-
-## Planned
-
-- Particle animations: falling autumn leaves, sakura petal drift, snowfall
-- More themes: Japanese temple, monstera, zen garden
-- Moon phase in the info panel
-- `cargo install bonsai-cli` via crates.io
 
 ---
 
