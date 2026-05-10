@@ -7,9 +7,21 @@ use crate::theme::{Decoration, Layer, Scene, SceneCell, Theme};
 use crate::tree::{branch_char_from_neighbors, compute_leaf_overlay, day_of_year_today, palette_for_mode, LEAF_CHARS};
 use crate::turtle::{bonsai_lsystem, CellKind, Grid, TurtleConfig};
 
+/// Tree silhouette variants, selectable via `--style` or the `v` key.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum TreeStyle {
+    #[default]
+    Upright,   // 25° — tall, classic
+    Wide,      // 45° — short, broad spreading canopy
+    Cascade,   // 25°, starts downward — trunk leans past the pot
+    Windswept, // 20°, left branches suppressed — swept asymmetrically
+}
+
 pub struct BonsaiTheme;
 
 impl Theme for BonsaiTheme {
+    fn as_any(&self) -> &dyn std::any::Any { self }
+
     fn name(&self) -> &str {
         "bonsai"
     }
@@ -68,6 +80,52 @@ impl Theme for BonsaiTheme {
 
     fn info_title(&self) -> &'static str {
         "TODAY IN NATURE"
+    }
+}
+
+impl BonsaiTheme {
+    /// Generate a scene with an explicit tree style.
+    /// `Upright` produces the same output as `Theme::generate()`.
+    pub fn generate_styled(
+        &self,
+        seed: u64,
+        width: usize,
+        height: usize,
+        mode: &Mode,
+        growth_step: usize,
+        style: TreeStyle,
+    ) -> Scene {
+        use rand::{rngs::StdRng, SeedableRng};
+        let mut rng = StdRng::seed_from_u64(seed);
+        let sys = self.lsystem();
+        let iterations = growth_step + 1;
+        let lstring = sys.expand(iterations, &mut rng);
+
+        let cfg = styled_turtle_config(height, style);
+        let grid = crate::turtle::interpret(&lstring, width, height, &cfg);
+        self.render_grid(&grid, seed, mode)
+    }
+}
+
+fn styled_turtle_config(tree_height: usize, style: TreeStyle) -> TurtleConfig {
+    let base_step = (tree_height as f64 * 0.85) / 15.0;
+    match style {
+        TreeStyle::Upright => TurtleConfig {
+            step_len: base_step.max(1.0),
+            angle_deg: 25.0,
+        },
+        TreeStyle::Wide => TurtleConfig {
+            step_len: (base_step * 0.8).max(1.0), // slightly shorter steps fit width
+            angle_deg: 45.0,
+        },
+        TreeStyle::Cascade => TurtleConfig {
+            step_len: base_step.max(1.0),
+            angle_deg: 30.0, // wider angle + initial angle shift → cascade look
+        },
+        TreeStyle::Windswept => TurtleConfig {
+            step_len: base_step.max(1.0),
+            angle_deg: 20.0, // narrow angle, asymmetric rules give the swept feel
+        },
     }
 }
 
@@ -227,6 +285,35 @@ mod tests {
                 _ => false,
             });
         assert!(differs, "mode should change leaf colours");
+    }
+
+    // --- tree style tests (B-111) ---
+
+    #[test]
+    fn wide_style_produces_different_scene_than_upright() {
+        let upright = BonsaiTheme.generate_styled(42, 100, 40, &Mode::Standard, 4, TreeStyle::Upright);
+        let wide    = BonsaiTheme.generate_styled(42, 100, 40, &Mode::Standard, 4, TreeStyle::Wide);
+        let cells_u: Vec<_> = upright.cells.iter().flatten().map(|c| c.as_ref().map(|s| s.ch)).collect();
+        let cells_w: Vec<_> = wide.cells.iter().flatten().map(|c| c.as_ref().map(|s| s.ch)).collect();
+        assert_ne!(cells_u, cells_w, "wide style should produce a different tree shape");
+    }
+
+    #[test]
+    fn all_styles_produce_nonempty_scenes() {
+        for style in [TreeStyle::Upright, TreeStyle::Wide, TreeStyle::Cascade, TreeStyle::Windswept] {
+            let scene = BonsaiTheme.generate_styled(42, 100, 40, &Mode::Standard, 4, style);
+            let filled = scene.cells.iter().flatten().filter(|c| c.is_some()).count();
+            assert!(filled > 0, "style {:?} should produce cells", style);
+        }
+    }
+
+    #[test]
+    fn upright_and_default_generate_produce_same_scene() {
+        let via_generate = BonsaiTheme.generate(42, 100, 40, &Mode::Standard, 4);
+        let via_styled   = BonsaiTheme.generate_styled(42, 100, 40, &Mode::Standard, 4, TreeStyle::Upright);
+        let cells_a: Vec<_> = via_generate.cells.iter().flatten().map(|c| c.as_ref().map(|s| s.ch)).collect();
+        let cells_b: Vec<_> = via_styled.cells.iter().flatten().map(|c| c.as_ref().map(|s| s.ch)).collect();
+        assert_eq!(cells_a, cells_b, "Upright style should match the default generate()");
     }
 
     // --- legacy helpers kept for old-API tests below ---

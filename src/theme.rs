@@ -81,6 +81,9 @@ pub trait Animation: Send + Sync {
 // ---------------------------------------------------------------------------
 
 pub trait Theme: Send + Sync {
+    /// Support runtime downcasting (e.g. to access BonsaiTheme::generate_styled).
+    fn as_any(&self) -> &dyn std::any::Any;
+
     fn name(&self) -> &str;
 
     // ------------------------------------------------------------------

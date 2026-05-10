@@ -46,8 +46,22 @@ fn build_tree_text(app: &App, width: u16, height: u16) -> Text<'static> {
     let tree_h = (height as usize).saturating_sub(reserved).max(6);
     let tree_w = (width as usize).min(120);
 
-    // Single call through the theme API — theme owns its generation strategy.
-    let scene = app.theme.generate(app.seed, tree_w, tree_h, &app.mode, app.growth_step);
+    // When the active theme is BonsaiTheme, use generate_styled() so the
+    // --style flag and v-key cycling take effect. Geometric themes fall
+    // through to the plain generate() path.
+    use crate::cli::Style;
+    use crate::themes::bonsai::{BonsaiTheme, TreeStyle};
+    let scene = if let Some(bonsai) = app.theme.as_any().downcast_ref::<BonsaiTheme>() {
+        let ts = match app.style {
+            Style::Upright   => TreeStyle::Upright,
+            Style::Wide      => TreeStyle::Wide,
+            Style::Cascade   => TreeStyle::Cascade,
+            Style::Windswept => TreeStyle::Windswept,
+        };
+        bonsai.generate_styled(app.seed, tree_w, tree_h, &app.mode, app.growth_step, ts)
+    } else {
+        app.theme.generate(app.seed, tree_w, tree_h, &app.mode, app.growth_step)
+    };
 
     let h_offset = (width as usize).saturating_sub(tree_w) / 2;
     let dec = app.theme.decoration();
@@ -162,6 +176,7 @@ fn draw_help_overlay(frame: &mut Frame, area: Rect) {
     const LINES: &[(&str, &str)] = &[
         ("r", "new tree  (random seed)"),
         ("m", "cycle colour mode"),
+        ("v", "cycle tree style  (bonsai only)"),
         ("g", "replay growth animation"),
         ("s", "toggle info panel"),
         ("?", "toggle this help"),

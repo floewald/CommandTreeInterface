@@ -1,6 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::cli::Mode;
+use crate::cli::{Mode, Style};
 use crate::theme::Theme;
 
 pub const MAX_ITER: usize = 5;
@@ -15,20 +15,21 @@ pub enum AnimPhase {
 pub struct App {
     pub seed: u64,
     pub mode: Mode,
+    pub style: Style,
     pub theme: Box<dyn Theme>,
     pub tick: u64,
     pub growth_step: usize,
     pub phase: AnimPhase,
     pub show_info: bool,
     pub show_help: bool,
-    // lstrings removed — ui.rs calls theme.generate() each draw instead.
 }
 
 impl App {
-    pub fn new(seed: u64, mode: Mode, theme: Box<dyn Theme>) -> Self {
+    pub fn new(seed: u64, mode: Mode, style: Style, theme: Box<dyn Theme>) -> Self {
         Self {
             seed,
             mode,
+            style,
             theme,
             tick: 0,
             growth_step: 0,
@@ -62,6 +63,15 @@ impl App {
         self.tick = 0;
     }
 
+    pub fn cycle_style(&mut self) {
+        self.style = match self.style {
+            Style::Upright   => Style::Wide,
+            Style::Wide      => Style::Cascade,
+            Style::Cascade   => Style::Windswept,
+            Style::Windswept => Style::Upright,
+        };
+    }
+
     pub fn cycle_mode(&mut self) {
         self.mode = match self.mode {
             Mode::Standard => Mode::Blossom,
@@ -89,7 +99,7 @@ mod tests {
     use crate::themes::BonsaiTheme;
 
     fn make_app() -> App {
-        App::new(42, Mode::Standard, Box::new(BonsaiTheme))
+        App::new(42, Mode::Standard, Style::Upright, Box::new(BonsaiTheme))
     }
 
     #[test]

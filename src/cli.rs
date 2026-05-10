@@ -32,6 +32,23 @@ pub struct Args {
 
     #[arg(long, value_name = "FILE", help = "Export ANSI-colored output to file")]
     pub export_ansi: Option<std::path::PathBuf>,
+
+    #[arg(
+        long,
+        value_enum,
+        default_value_t = Style::Upright,
+        help = "Bonsai silhouette style",
+    )]
+    pub style: Style,
+}
+
+#[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Default)]
+pub enum Style {
+    #[default]
+    Upright,
+    Wide,
+    Cascade,
+    Windswept,
 }
 
 #[derive(ValueEnum, Debug, Clone, PartialEq)]
