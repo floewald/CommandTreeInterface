@@ -324,19 +324,85 @@ Each iteration produces a **shippable increment** — the binary does something 
 
 ---
 
-## Future Iterations (Backlog, Unprioritized)
+---
 
-- [ ] **B-100** — Japanese temple theme
-- [ ] **B-101** — Mountain landscape theme
-- [ ] **B-102** — Zen garden theme (raked sand + stones)
-- [ ] **B-103** — Torii gate theme
-- [ ] **B-104** — Go language port (parallel impl)
-- [ ] **B-105** — Plugin system (Lua/WASM for custom themes)
-- [ ] **B-106** — ECS migration (when animation complexity demands it)
-- [ ] **B-107** — Network mode (share trees via URL/seed)
-- [ ] **B-108** — Screensaver mode (cycle themes/seeds endlessly)
-- [ ] **B-109** — Sound integration (terminal bell patterns for wind/rain — experimental)
-- [ ] **B-110** — Pomodoro timer integration (tree grows during focus session)
+## Iteration 7 — Tree Variety & Monstera
+
+**Goal:** Tree style selector for bonsai (wide/cascade/windswept), Monstera as a
+second L-system theme. Architecture refactor to unblock geometric themes.
+
+### Issues
+
+- [ ] **B-110** — Refactor `Theme::generate()` API
+  - Replace `lsystem() + turtle_config() + render_grid()` with a single
+    `generate(seed, width, height, mode, growth_step) -> Scene`
+  - `growth_step` (0–4) lets every theme implement its own growth animation
+  - Remove `App::precompute_lstrings()`; ui.rs calls `theme.generate()` each draw
+  - BonsaiTheme handles L-system internally; geometric themes bypass it entirely
+  - All existing tests must pass after refactor
+
+- [ ] **B-111** — Bonsai tree styles
+  - `--style <upright|wide|cascade|windswept>` CLI flag
+  - TUI: `v` key cycles styles
+  - `upright` (default, 25°, balanced) — current behaviour
+  - `wide` (45°, symmetric branching) — short, broad spreading canopy
+  - `cascade` (25°, initial angle shifted ≈ –45°) — trunk leans past pot rim
+  - `windswept` (20°, left-branch suppressed) — swept asymmetrically
+  - Same palette and pot for all styles; only silhouette changes
+
+- [ ] **B-112** — Monstera theme
+  - Still L-system based, but different rules: 50° angle, 3 iterations max
+  - Leaf chars `O o ( )` — suggests split-leaf / hole pattern
+  - Deep saturated tropical greens, glossy yellow-green highlights
+  - Wide shallow ceramic planter decoration (no tall bonsai pot)
+  - Tropical houseplant facts database (~40 entries)
+  - Requires B-110 (uses `generate()` API)
+
+**Deliverable:** `bonsai-cli --style wide`, `bonsai-cli --theme monstera`
+
+---
+
+## Iteration 8 — Japanese Themes
+
+**Goal:** Two geometric themes that bypass the L-system entirely.
+Both require B-110.
+
+### Issues
+
+- [ ] **B-113** — Japanese Temple theme
+  - Pagoda silhouette: base → N ascending tiers → spire
+  - Each roof tier: `╱──────╲` with flaring eaves; walls `║`; floor beams `═`
+  - Colours: dark wood brown walls, near-black tile roofs, gold spire accent
+  - Growth animation: tiers appear bottom-to-top (one per growth_step)
+  - Japanese Buddhist / temple culture facts database
+  - Decoration: stone steps and lantern base below the pagoda
+
+- [ ] **B-114** — Torii Gate theme
+  - Two `║` pillars + two horizontal beams (upper beam curves up at ends)
+  - Vermillion red `rgb(192, 57, 43)` — the defining colour
+  - Optional: small L-system sakura trees at the base (reuse BonsaiTheme internals)
+  - Growth: gate snaps in immediately; sakura grows around it over growth steps
+  - Shinto / shrine facts database
+  - Decoration: gravel ground (`.` chars in grey), torii casts no pot
+
+**Deliverable:** `bonsai-cli --theme temple`, `bonsai-cli --theme torii`
+
+---
+
+## Future Backlog (Unprioritized)
+
+- [ ] **B-100** — Mountain landscape theme
+- [ ] **B-101** — Zen garden theme (raked sand + stones)
+- [ ] **B-102** — Go language port (parallel impl)
+- [ ] **B-103** — Plugin system (Lua/WASM for custom themes)
+- [ ] **B-104** — ECS migration (when animation complexity demands it)
+- [ ] **B-105** — Network mode (share trees via URL/seed)
+- [ ] **B-106** — Screensaver mode (cycle themes/seeds endlessly)
+- [ ] **B-107** — Pomodoro timer integration (tree grows during focus session)
+- [ ] **B-108** — Weather integration (wttr.in, no API key)
+- [ ] **B-109** — Sound integration (terminal bell patterns — experimental)
+- [ ] **B-115** — Particle animations: falling leaves (B-043), petals (B-044),
+                   snow (B-045), seasonal transitions (B-046)
 
 ---
 
@@ -344,10 +410,12 @@ Each iteration produces a **shippable increment** — the binary does something 
 
 | Iteration | Status | Target |
 |-----------|--------|--------|
-| 0 — Scaffold | Not started | Week 1 |
-| 1 — L-System | Not started | Week 2-3 |
+| 0 — Scaffold | Done | Week 1 |
+| 1 — L-System | Done | Week 2-3 |
 | 2 — Colors | Done | Week 3-4 |
 | 3 — TUI | Done (B-035 deferred) | Week 4-5 |
 | 4 — Animations | B-040/041/042 done; B-043–046 deferred | Week 6-7 |
 | 5 — Themes | Done | Week 8-9 |
 | 6 — Polish | Done (B-066 deferred) | Week 10-11 |
+| 7 — Tree Variety & Monstera | Not started | — |
+| 8 — Japanese Themes | Not started | — |
