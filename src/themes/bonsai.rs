@@ -98,7 +98,9 @@ impl BonsaiTheme {
         use rand::{rngs::StdRng, SeedableRng};
         let mut rng = StdRng::seed_from_u64(seed);
         let sys = self.lsystem();
-        let iterations = growth_step + 1;
+        // Wide caps at 3 iterations: more iterations collapse the spread back into a triangle.
+        let max_iter = if style == TreeStyle::Wide { 3 } else { usize::MAX };
+        let iterations = (growth_step + 1).min(max_iter);
         let lstring = sys.expand(iterations, &mut rng);
 
         let cfg = styled_turtle_config(height, style);
@@ -115,8 +117,10 @@ fn styled_turtle_config(tree_height: usize, style: TreeStyle) -> TurtleConfig {
             angle_deg: 25.0,
         },
         TreeStyle::Wide => TurtleConfig {
-            step_len: (base_step * 0.75).max(1.0),
-            angle_deg: 65.0, // near-horizontal spread for classic bonsai silhouette
+            // 45° chosen so level-2 sub-branches land at exactly 90° (horizontal).
+            // Large step so those horizontal arms reach the screen edges.
+            step_len: (base_step * 1.8).max(1.0),
+            angle_deg: 45.0,
         },
         TreeStyle::Cascade => TurtleConfig {
             step_len: base_step.max(1.0),

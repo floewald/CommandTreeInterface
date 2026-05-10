@@ -5,7 +5,7 @@ use crate::theme::{Decoration, Layer, Scene, SceneCell, Theme};
 use crate::tree::day_of_year_today;
 use crate::turtle::{Grid, TurtleConfig};
 
-/// Dense chars suggesting large, smooth tropical foliage.
+/// Chars suggesting large, smooth tropical foliage.
 const LEAF_CHARS: &[char] = &['&', '#', '%', '@', '*'];
 
 pub struct MonsteraTheme;
@@ -19,10 +19,12 @@ impl Theme for MonsteraTheme {
         "monstera"
     }
 
-    // Monstera is NOT an L-system tree — it is a central stalk with large
-    // elliptical leaves radiating left and right. Override generate() fully;
-    // lsystem / turtle_config / render_grid are stubs never called at runtime.
-
+    // Monstera is NOT an L-system tree.
+    // It is a central woody stalk with large leaves viewed FACE-ON:
+    //   • leaves are vertical ovals — you see the blade from the front
+    //   • sinus cuts at the leaf base create the characteristic lobes
+    //   • fenestrations (holes) appear in the inner zone of each blade
+    //   • stalk is always brownish; only leaf colours shift with mode
     fn generate(
         &self,
         seed: u64,
@@ -33,10 +35,7 @@ impl Theme for MonsteraTheme {
     ) -> Scene {
         let palette = palette_for_mode(mode);
 
-        // Growth: 2 leaves at step 0, up to 7 at step 5+.
-        let max_leaves = 7usize;
-        let num_leaves = (growth_step + 2).min(max_leaves);
-
+        let num_leaves = (growth_step + 2).min(6);
         let stalk_x = width / 2;
         let stalk_bottom = height.saturating_sub(1);
         let stalk_top = height / 7;
@@ -44,69 +43,74 @@ impl Theme for MonsteraTheme {
 
         let mut scene = Scene::new(width, height);
 
-        // Central stalk
+        if stalk_height == 0 {
+            return scene;
+        }
+
+        let leaf_spacing = stalk_height / (num_leaves + 1);
+
+        // Draw leaves BEFORE the stalk so the stalk is always visible through them.
+        for i in 0..num_leaves {
+            let node_row = stalk_bottom.saturating_sub(leaf_spacing * (i + 1));
+            let goes_right = i % 2 == 0;
+
+            // Bottom leaves largest; scale down toward the top.
+            let t = i as f64 / (num_leaves as f64 - 1.0).max(1.0);
+            // ry = half-height in chars; accounts for terminal char aspect (2:1 h:w).
+            // rx/ry ≈ 1.7 produces a leaf that appears slightly taller than wide.
+            // Fixed to height (not leaf_spacing) so more leaves = more total cells.
+            let ry_max = ((height as f64 * 0.18) as usize).max(3);
+            let ry = ((ry_max as f64 * (1.0 - t * 0.38)).round() as usize).max(3);
+            let rx = ((ry as f64 * 1.7).round() as usize).max(5);
+
+            // Centre the leaf beside the stalk; leaf base (bottom of ellipse) sits at node_row.
+            let cx_offset = rx / 2 + 2;
+            let leaf_cx = if goes_right {
+                (stalk_x + cx_offset).min(width.saturating_sub(rx + 1))
+            } else {
+                stalk_x.saturating_sub(cx_offset).max(rx + 1)
+            };
+            // cy = centre of ellipse; leaf base = cy + ry = node_row.
+            let leaf_cy = node_row.saturating_sub(ry);
+
+            // Short petiole from stalk to leaf base.
+            draw_petiole(&mut scene, stalk_x, node_row, leaf_cx, &palette);
+
+            // Number of visible lobes alternates between leaves.
+            let n_lobes = 2 + (i + seed as usize) % 2;
+            draw_frontal_leaf(
+                &mut scene,
+                &LeafParams { cx: leaf_cx, cy: leaf_cy, rx, ry, n_lobes, leaf_idx: i, seed },
+                &palette,
+            );
+        }
+
+        // Stalk drawn last so it shows through leaf blades.
+        let stalk_fg = palette.trunk_color(0);
         for row in stalk_top..=stalk_bottom {
             scene.set(
                 row,
                 stalk_x,
                 SceneCell {
                     ch: '|',
-                    fg: palette.trunk_color(row % palette.trunk.len()),
+                    fg: stalk_fg,
                     layer: Layer::Trunk,
                     variant_idx: 0,
                 },
             );
         }
 
-        if stalk_height == 0 || num_leaves == 0 {
-            return scene;
-        }
-
-        let leaf_spacing = stalk_height / (num_leaves + 1);
-
-        for i in 0..num_leaves {
-            let node_row = stalk_bottom.saturating_sub(leaf_spacing * (i + 1));
-            let goes_right = i % 2 == 0;
-
-            // Bottom leaves are largest; each step toward top shrinks by 42 %.
-            let t = i as f64 / (num_leaves as f64 - 1.0).max(1.0);
-            let max_rx = ((width as f64 * 0.15) as usize).max(6);
-            let rx = ((max_rx as f64 * (1.0 - t * 0.42)).round() as usize).max(4);
-            // Terminal chars are ~2× taller than wide, so ry/rx ≈ 0.28 gives
-            // a visually oval (2:1 wide) leaf on a standard terminal.
-            let ry = ((rx as f64 * 0.28).round() as usize).max(2);
-
-            let petiole_len = rx / 3 + 3;
-            let d = rx + petiole_len; // distance from stalk to leaf centre
-
-            let leaf_cx = if goes_right {
-                (stalk_x + d).min(width.saturating_sub(rx + 1))
-            } else {
-                stalk_x.saturating_sub(d).max(rx + 1)
-            };
-
-            draw_petiole(&mut scene, stalk_x, node_row, leaf_cx, goes_right, &palette);
-            draw_leaf(
-                &mut scene,
-                &LeafParams { cx: leaf_cx, cy: node_row, rx, ry, leaf_idx: i, seed },
-                &palette,
-            );
-        }
-
         scene
     }
 
-    // --- stubs (never called because generate() is overridden) ---
+    // --- stubs (never called; generate() is fully overridden) ---
 
     fn lsystem(&self) -> LSystem {
-        LSystem::new("F") // no rules → stays "F" forever
+        LSystem::new("F")
     }
 
     fn turtle_config(&self, _tree_height: usize) -> TurtleConfig {
-        TurtleConfig {
-            step_len: 1.0,
-            angle_deg: 50.0,
-        }
+        TurtleConfig { step_len: 1.0, angle_deg: 50.0 }
     }
 
     fn leaf_chars(&self) -> &'static [char] {
@@ -139,50 +143,73 @@ impl Theme for MonsteraTheme {
 }
 
 // ---------------------------------------------------------------------------
-// Rendering helpers
+// Palettes
 // ---------------------------------------------------------------------------
 
 fn palette_for_mode(mode: &Mode) -> Palette {
+    // Stalk is always woody-brown regardless of season.
+    let trunk = vec![(100, 65, 30), (120, 80, 40), (140, 95, 50)];
     match mode {
         Mode::Standard | Mode::Season => Palette {
             leaves: vec![
-                (20, 90, 35),
-                (35, 120, 55),
-                (55, 155, 75),
-                (80, 185, 95),
+                (18, 85, 30),   // very dark forest green
+                (30, 115, 50),  // rich mid-green
+                (50, 150, 70),  // bright green
+                (75, 180, 90),  // light green highlight
             ],
-            trunk: vec![(80, 55, 30), (100, 70, 40), (120, 90, 55)],
+            trunk,
         },
         Mode::Blossom => Palette {
+            // Fresh new growth: bright, slightly yellow-green.
             leaves: vec![
-                (25, 100, 45),
-                (45, 130, 65),
-                (65, 160, 85),
-                (230, 170, 190),
+                (60, 170, 60),
+                (95, 200, 80),
+                (130, 220, 90),
+                (160, 235, 100),
             ],
-            trunk: vec![(90, 65, 35), (110, 80, 50)],
+            trunk,
         },
         Mode::Autumn => Palette {
-            leaves: vec![(70, 120, 35), (120, 140, 45), (160, 140, 25)],
-            trunk: vec![(90, 65, 35), (110, 80, 50)],
+            // Stressed tropical: yellowing, tip-burn.
+            leaves: vec![
+                (70, 130, 30),
+                (130, 160, 40),
+                (180, 170, 35),
+                (200, 145, 30),
+            ],
+            trunk,
         },
         Mode::Winter => Palette {
-            leaves: vec![(30, 80, 40), (50, 110, 60)],
-            trunk: vec![(70, 50, 35)],
+            // Kept indoors — darker, slightly blue-green.
+            leaves: vec![(20, 70, 50), (30, 95, 65)],
+            trunk,
         },
     }
 }
 
-/// Draw the petiole (leaf stem) from the stalk to the leaf's inner edge.
+// ---------------------------------------------------------------------------
+// Rendering helpers
+// ---------------------------------------------------------------------------
+
+struct LeafParams {
+    cx: usize,
+    cy: usize,
+    rx: usize,
+    ry: usize,
+    n_lobes: usize,
+    leaf_idx: usize,
+    seed: u64,
+}
+
+/// Horizontal petiole from stalk to the leaf base (both at `row`).
 fn draw_petiole(
     scene: &mut Scene,
     stalk_x: usize,
     row: usize,
     leaf_cx: usize,
-    goes_right: bool,
     palette: &Palette,
 ) {
-    let (x_from, x_to) = if goes_right {
+    let (x_from, x_to) = if leaf_cx > stalk_x {
         (stalk_x + 1, leaf_cx.saturating_sub(1))
     } else {
         (leaf_cx + 1, stalk_x.saturating_sub(1))
@@ -207,18 +234,16 @@ fn draw_petiole(
     }
 }
 
-struct LeafParams {
-    cx: usize,
-    cy: usize,
-    rx: usize,
-    ry: usize,
-    leaf_idx: usize,
-    seed: u64,
-}
-
-/// Fill an elliptical leaf centred at (cx, cy) with radii (rx, ry).
-fn draw_leaf(scene: &mut Scene, p: &LeafParams, palette: &Palette) {
-    let LeafParams { cx, cy, rx, ry, leaf_idx, seed } = *p;
+/// Fill a face-on Monstera leaf (vertical oval, sinus cuts, fenestrations).
+///
+/// Layout:
+///   • cy = ellipse centre (leaf tip is at cy-ry, leaf base/petiole at cy+ry)
+///   • Upper half (dy_norm < 0): smooth filled arc — the rounded leaf tip
+///   • Lower half (dy_norm > 0): split into n_lobes by sinus cuts from the base
+///   • Inner zone (0.2 < dist < 0.65): ~15 % cells left empty as fenestrations
+///   • Vertical midrib at col == cx
+fn draw_frontal_leaf(scene: &mut Scene, p: &LeafParams, palette: &Palette) {
+    let LeafParams { cx, cy, rx, ry, n_lobes, leaf_idx, seed } = *p;
     let rx_f = rx as f64;
     let ry_f = ry as f64;
 
@@ -226,6 +251,7 @@ fn draw_leaf(scene: &mut Scene, p: &LeafParams, palette: &Palette) {
     let row_hi = (cy + ry).min(scene.height.saturating_sub(1));
 
     for row in row_lo..=row_hi {
+        // dy_norm: -1 at leaf tip (top), 0 at centre, +1 at leaf base (bottom/petiole)
         let dy_norm = (row as f64 - cy as f64) / ry_f;
         if dy_norm.abs() >= 1.0 {
             continue;
@@ -242,15 +268,21 @@ fn draw_leaf(scene: &mut Scene, p: &LeafParams, palette: &Palette) {
         for col in col_lo..=col_hi {
             let dx_norm = (col as f64 - cx as f64) / rx_f;
 
-            // Fenestrations: skip ~18 % of cells in the inner 0.3–0.72 band.
-            if is_fenestration(row, col, dx_norm, dy_norm, leaf_idx, seed) {
+            // Sinus cuts in the lower 80 % of the leaf.
+            if dy_norm > 0.20 && is_in_sinus(dx_norm, dy_norm, n_lobes) {
+                continue;
+            }
+
+            // Fenestrations in inner zone (not on midrib column).
+            if col != cx && is_fenestration(row, col, dx_norm, dy_norm, leaf_idx, seed) {
                 continue;
             }
 
             let shade = (leaf_idx + row + col) % palette.leaves.len();
-            // Central horizontal midrib
-            let ch = if row == cy {
-                '-'
+
+            // Vertical midrib rendered as '|'.
+            let ch = if col == cx {
+                '|'
             } else {
                 let h = row
                     .wrapping_mul(7)
@@ -275,30 +307,51 @@ fn draw_leaf(scene: &mut Scene, p: &LeafParams, palette: &Palette) {
     }
 }
 
-/// Returns true for cells that should be left empty (fenestrations / holes).
+/// True if the cell falls inside a sinus (the cut between adjacent lobes).
+///
+/// Cuts are equally spaced along the x-axis; they start at the leaf base
+/// (dy_norm = 1.0) and reach up to dy_norm ≈ 0.25 (partway to centre).
+/// Width widens toward the base to look like a natural V-shaped notch.
+fn is_in_sinus(dx_norm: f64, dy_norm: f64, n_lobes: usize) -> bool {
+    // n_lobes lobes → n_lobes-1 cuts evenly spaced from dx = -1 to +1.
+    for k in 1..n_lobes {
+        let sinus_dx = -1.0 + 2.0 * k as f64 / n_lobes as f64;
+        // Notch widens toward the leaf base.
+        let half_w = 0.05 + (dy_norm - 0.20).max(0.0) * 0.12;
+        if (dx_norm - sinus_dx).abs() < half_w && dy_norm > 0.25 {
+            return true;
+        }
+    }
+    false
+}
+
+/// True for cells that should be left empty (fenestrations / holes).
 fn is_fenestration(
     row: usize,
     col: usize,
-    dx_norm: f64, // normalised distance from centre, x axis
-    dy_norm: f64, // normalised distance from centre, y axis
+    dx_norm: f64,
+    dy_norm: f64,
     leaf_idx: usize,
     seed: u64,
 ) -> bool {
     let dist = (dx_norm * dx_norm + dy_norm * dy_norm).sqrt();
-    // Only in the inner band (not the midrib row, not the outer edge)
-    if !(0.30..=0.72).contains(&dist) {
+    if !(0.20..=0.65).contains(&dist) {
         return false;
     }
-    if dy_norm.abs() < 0.05 {
-        return false; // preserve midrib
+    // Avoid slicing the midrib row.
+    if dy_norm.abs() < 0.08 {
+        return false;
     }
-    let h = row
-        .wrapping_mul(2_654_435_761)
+    let h = row.wrapping_mul(2_654_435_761)
         ^ col.wrapping_mul(2_246_822_519)
         ^ leaf_idx.wrapping_mul(97)
         ^ (seed as usize).wrapping_mul(6_364_136_223);
-    h % 100 < 18
+    h % 100 < 15
 }
+
+// ---------------------------------------------------------------------------
+// Facts
+// ---------------------------------------------------------------------------
 
 static TROPICAL_FACTS: &[&str] = &[
     "Monstera deliciosa can grow over 20 metres tall in its native rainforest.",
@@ -337,6 +390,10 @@ static TROPICAL_FACTS: &[&str] = &[
     "Tropical soils are nutrient-poor — most nutrients are locked in the biomass.",
     "Epiphytic orchids grow on tree branches and absorb moisture from humid air.",
 ];
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
@@ -403,10 +460,7 @@ mod tests {
         let count = |s: &Scene| s.cells.iter().flatten().filter(|c| c.is_some()).count();
         let small = MonsteraTheme.generate(42, 100, 40, &Mode::Standard, 0);
         let full = MonsteraTheme.generate(42, 100, 40, &Mode::Standard, 5);
-        assert!(
-            count(&full) > count(&small),
-            "more growth steps should fill more cells"
-        );
+        assert!(count(&full) > count(&small), "more growth steps should fill more cells");
     }
 
     #[test]
@@ -429,8 +483,17 @@ mod tests {
     }
 
     #[test]
-    fn monstera_turtle_config_angle_is_50() {
-        assert_eq!(MonsteraTheme.turtle_config(40).angle_deg, 50.0);
+    fn monstera_stalk_uses_brownish_color() {
+        let scene = MonsteraTheme.generate(42, 100, 40, &Mode::Standard, 4);
+        // Stalk should have R > G (brownish), unlike the green leaves.
+        let stalk_cell = scene
+            .cells
+            .iter()
+            .flatten()
+            .find(|c| matches!(c, Some(sc) if sc.layer == Layer::Trunk));
+        if let Some(Some(sc)) = stalk_cell {
+            assert!(sc.fg.0 > sc.fg.1, "trunk should be brownish (R > G), got {:?}", sc.fg);
+        }
     }
 
     #[test]
