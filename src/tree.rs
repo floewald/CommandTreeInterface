@@ -164,6 +164,7 @@ fn build_scene(width: u16, height: u16, seed: u64, palette: &Palette) -> String 
     let cfg = TurtleConfig {
         step_len: step_len.max(1.0),
         angle_deg: 25.0,
+        ..Default::default()
     };
     let grid = interpret(&lstring, tree_width, tree_height, &cfg);
 

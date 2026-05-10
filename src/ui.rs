@@ -49,19 +49,26 @@ fn build_tree_text(app: &App, width: u16, height: u16) -> Text<'static> {
     let tree_h = (height as usize).saturating_sub(reserved).max(6);
     let tree_w = (width as usize).min(120);
 
-    // When the active theme is TreeTheme, use generate_styled() so the
-    // --style flag and v-key cycling take effect. Other themes fall
-    // through to the plain generate() path.
-    use crate::cli::Style;
+    // generate_styled() respects --style / v-key for tree and bonsai themes.
+    use crate::themes::bonsai::BonsaiTheme;
     use crate::themes::tree::{TreeStyle, TreeTheme};
     let scene = if let Some(tree) = app.theme.as_any().downcast_ref::<TreeTheme>() {
         let ts = match app.style {
-            Style::Upright => TreeStyle::Upright,
-            Style::Wide => TreeStyle::Wide,
-            Style::Cascade => TreeStyle::Cascade,
-            Style::Windswept => TreeStyle::Windswept,
+            crate::cli::Style::Upright => TreeStyle::Upright,
+            crate::cli::Style::Wide => TreeStyle::Wide,
+            crate::cli::Style::Cascade => TreeStyle::Cascade,
+            crate::cli::Style::Windswept => TreeStyle::Windswept,
         };
         tree.generate_styled(app.seed, tree_w, tree_h, &app.mode, app.growth_step, ts)
+    } else if let Some(bonsai) = app.theme.as_any().downcast_ref::<BonsaiTheme>() {
+        bonsai.generate_styled(
+            app.seed,
+            tree_w,
+            tree_h,
+            &app.mode,
+            app.growth_step,
+            app.style,
+        )
     } else {
         app.theme
             .generate(app.seed, tree_w, tree_h, &app.mode, app.growth_step)

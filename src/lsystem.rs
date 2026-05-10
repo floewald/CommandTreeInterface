@@ -21,6 +21,15 @@ impl LSystem {
         }
     }
 
+    /// Return all successor strings for a symbol (for testing).
+    #[cfg(test)]
+    pub fn rules_for(&self, symbol: char) -> Vec<&str> {
+        self.rules
+            .get(&symbol)
+            .map(|rs| rs.iter().map(|r| r.successor.as_str()).collect())
+            .unwrap_or_default()
+    }
+
     pub fn add_rule(&mut self, symbol: char, successor: &str, weight: f64) {
         self.rules.entry(symbol).or_default().push(WeightedRule {
             successor: successor.to_string(),

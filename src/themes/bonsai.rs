@@ -1,127 +1,16 @@
-use rand::{rngs::StdRng, RngExt, SeedableRng};
+use rand::{rngs::StdRng, SeedableRng};
 
-use crate::cli::Mode;
+use crate::cli::{Mode, Style};
 use crate::color::Palette;
 use crate::lsystem::LSystem;
 use crate::theme::{Decoration, Layer, Scene, SceneCell, Theme};
 use crate::tree::{day_of_year_today, palette_for_mode, LEAF_CHARS};
-use crate::turtle::{Grid, TurtleConfig};
+use crate::turtle::{bonsai_theme_lsystem, CellKind, Grid, TurtleConfig};
 
 pub struct BonsaiTheme;
 
 // ---------------------------------------------------------------------------
-// Structural types
-// ---------------------------------------------------------------------------
-
-struct Arm {
-    end_row: usize,
-    end_col: usize,
-    droop_col: usize, // midpoint col for two-segment droop curve
-    subs: Vec<SubBranch>,
-}
-
-struct SubBranch {
-    start_row: usize,
-    start_col: usize,
-    end_row: usize,
-    end_col: usize,
-}
-
-struct BonsaiParams {
-    cx: usize,
-    trunk_bottom: usize,
-    trunk_top: usize,
-    arm_l: Arm,
-    arm_r: Arm,
-}
-
-impl BonsaiParams {
-    fn generate(rng: &mut StdRng, width: usize, height: usize) -> Self {
-        let cx = width / 2;
-        let trunk_bottom = height.saturating_sub(1);
-
-        // Trunk height: 50-65 % of screen height.
-        let trunk_frac: f64 = rng.random_range(0.50..0.65);
-        let trunk_top = trunk_bottom.saturating_sub((height as f64 * trunk_frac) as usize);
-
-        let arm_l = Self::make_arm(rng, trunk_top, cx, width, false);
-        let arm_r = Self::make_arm(rng, trunk_top, cx, width, true);
-
-        Self {
-            cx,
-            trunk_bottom,
-            trunk_top,
-            arm_l,
-            arm_r,
-        }
-    }
-
-    fn make_arm(
-        rng: &mut StdRng,
-        trunk_top: usize,
-        cx: usize,
-        width: usize,
-        goes_right: bool,
-    ) -> Arm {
-        // Primary arm: 30-44 % of screen width, droops 8-22 % of its length.
-        let arm_len = (width as f64 * rng.random_range(0.30..0.44)) as usize;
-        let droop = (arm_len as f64 * rng.random_range(0.08..0.22)) as usize;
-
-        let (end_col, droop_col) = if goes_right {
-            (
-                (cx + arm_len).min(width.saturating_sub(1)),
-                (cx + arm_len / 2).min(width.saturating_sub(1)),
-            )
-        } else {
-            (cx.saturating_sub(arm_len), cx.saturating_sub(arm_len / 2))
-        };
-        let end_row = trunk_top + droop;
-
-        // 2-3 sub-branches distributed along the arm.
-        let n_subs: usize = rng.random_range(2..=3);
-        let mut subs = Vec::with_capacity(n_subs);
-        for k in 0..n_subs {
-            let t = (0.40 + (k as f64 / n_subs as f64) * 0.60 + rng.random_range(-0.05..0.05_f64))
-                .clamp(0.30, 1.0);
-
-            let s_col = if goes_right {
-                (cx + (arm_len as f64 * t) as usize).min(width.saturating_sub(1))
-            } else {
-                cx.saturating_sub((arm_len as f64 * t) as usize)
-            };
-            let s_row = trunk_top + (droop as f64 * t) as usize;
-
-            let sub_len = (arm_len as f64 * rng.random_range(0.28..0.48)) as usize;
-            let sub_angle: f64 = rng.random_range(20.0_f64..42.0);
-            let sub_dx = (sub_len as f64 * sub_angle.to_radians().sin()) as usize;
-            let sub_dy = (sub_len as f64 * sub_angle.to_radians().cos()) as usize;
-
-            let e_col = if goes_right {
-                (s_col + sub_dx).min(width.saturating_sub(1))
-            } else {
-                s_col.saturating_sub(sub_dx)
-            };
-            let e_row = s_row.saturating_sub(sub_dy);
-
-            subs.push(SubBranch {
-                start_row: s_row,
-                start_col: s_col,
-                end_row: e_row,
-                end_col: e_col,
-            });
-        }
-
-        Arm {
-            end_row,
-            end_col,
-            droop_col,
-            subs,
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Theme implementation
+// Theme impl
 // ---------------------------------------------------------------------------
 
 impl Theme for BonsaiTheme {
@@ -133,12 +22,15 @@ impl Theme for BonsaiTheme {
         "bonsai"
     }
 
-    /// Growth animation:
-    ///   step 0 → short trunk stub
-    ///   step 1 → full trunk
-    ///   step 2 → trunk + primary arms growing in
-    ///   step 3 → trunk + full arms + sub-branches
-    ///   step 4 → full tree with leaf clusters
+    fn lsystem(&self) -> LSystem {
+        bonsai_theme_lsystem()
+    }
+
+    fn turtle_config(&self, tree_height: usize) -> TurtleConfig {
+        // Default (Upright) bonsai config.
+        bonsai_turtle_config(tree_height, Style::Upright)
+    }
+
     fn generate(
         &self,
         seed: u64,
@@ -147,119 +39,15 @@ impl Theme for BonsaiTheme {
         mode: &Mode,
         growth_step: usize,
     ) -> Scene {
-        let palette = palette_for_mode(mode);
-        let mut rng = StdRng::seed_from_u64(seed);
-        let p = BonsaiParams::generate(&mut rng, width, height);
-        let mut scene = Scene::new(width, height);
-
-        // --- Trunk ---
-        let trunk_top = if growth_step == 0 {
-            p.trunk_bottom
-                .saturating_sub((p.trunk_bottom - p.trunk_top) / 2)
-        } else {
-            p.trunk_top
-        };
-        draw_line(
-            &mut scene,
-            p.trunk_bottom,
-            p.cx,
-            trunk_top,
-            p.cx,
-            true,
-            &palette,
-        );
-
-        if growth_step < 2 {
-            return scene;
-        }
-
-        // --- Primary arms ---
-        let arm_frac = if growth_step == 2 { 0.55_f64 } else { 1.0 };
-        for (arm, right) in [(&p.arm_l, false), (&p.arm_r, true)] {
-            let end_col = lerp_col(p.cx, arm.end_col, arm_frac, right);
-            let end_row = p.trunk_top + ((arm.end_row - p.trunk_top) as f64 * arm_frac) as usize;
-            let mid_col = lerp_col(p.cx, arm.droop_col, arm_frac, right);
-            // Two-segment droop: first half stays level, second half droops slightly.
-            draw_line(
-                &mut scene,
-                p.trunk_top,
-                p.cx,
-                p.trunk_top,
-                mid_col,
-                false,
-                &palette,
-            );
-            draw_line(
-                &mut scene,
-                p.trunk_top,
-                mid_col,
-                end_row,
-                end_col,
-                false,
-                &palette,
-            );
-        }
-
-        if growth_step < 3 {
-            return scene;
-        }
-
-        // --- Sub-branches ---
-        for arm in [&p.arm_l, &p.arm_r] {
-            for sub in &arm.subs {
-                draw_line(
-                    &mut scene,
-                    sub.start_row,
-                    sub.start_col,
-                    sub.end_row,
-                    sub.end_col,
-                    false,
-                    &palette,
-                );
-            }
-        }
-
-        if growth_step < 4 {
-            return scene;
-        }
-
-        // --- Leaf clusters at all tips ---
-        let mut leaf_rng = StdRng::seed_from_u64(seed ^ 0xDEAD_BEEF);
-        let tips: Vec<(usize, usize)> = [
-            (p.arm_l.end_row, p.arm_l.end_col),
-            (p.arm_r.end_row, p.arm_r.end_col),
-        ]
-        .into_iter()
-        .chain(p.arm_l.subs.iter().map(|s| (s.end_row, s.end_col)))
-        .chain(p.arm_r.subs.iter().map(|s| (s.end_row, s.end_col)))
-        .collect();
-
-        for (tip_row, tip_col) in tips {
-            scatter_leaves(&mut scene, tip_row, tip_col, &palette, &mut leaf_rng);
-        }
-
-        scene
+        self.generate_styled(seed, width, height, mode, growth_step, Style::Upright)
     }
 
-    // --- stubs: BonsaiTheme does not use the L-system pipeline ---
-
-    fn lsystem(&self) -> LSystem {
-        LSystem::new("F")
-    }
-
-    fn turtle_config(&self, _tree_height: usize) -> TurtleConfig {
-        TurtleConfig {
-            step_len: 1.0,
-            angle_deg: 25.0,
-        }
+    fn render_grid(&self, grid: &Grid, seed: u64, mode: &Mode) -> Scene {
+        render_depth_aware(grid, seed, mode)
     }
 
     fn leaf_chars(&self) -> &'static [char] {
         LEAF_CHARS
-    }
-
-    fn render_grid(&self, _grid: &Grid, _seed: u64, _mode: &Mode) -> Scene {
-        Scene::new(1, 1)
     }
 
     fn decoration(&self) -> Decoration {
@@ -285,129 +73,276 @@ impl Theme for BonsaiTheme {
     }
 }
 
+impl BonsaiTheme {
+    /// Generate with an explicit tree style (wired via `--style` / `v` key).
+    pub fn generate_styled(
+        &self,
+        seed: u64,
+        width: usize,
+        height: usize,
+        mode: &Mode,
+        growth_step: usize,
+        style: Style,
+    ) -> Scene {
+        let mut rng = StdRng::seed_from_u64(seed);
+        let sys = bonsai_theme_lsystem();
+        let max_iter = style_max_iter(style);
+        let iterations = (growth_step + 1).min(max_iter);
+        let lstring = sys.expand(iterations, &mut rng);
+        let cfg = bonsai_turtle_config(height, style);
+        let grid = crate::turtle::interpret(&lstring, width, height, &cfg);
+        render_depth_aware(&grid, seed, mode)
+    }
+}
+
 // ---------------------------------------------------------------------------
-// Drawing helpers
+// Per-style turtle configuration
 // ---------------------------------------------------------------------------
 
-fn draw_line(
-    scene: &mut Scene,
-    r0: usize,
-    c0: usize,
-    r1: usize,
-    c1: usize,
-    is_trunk: bool,
+fn bonsai_turtle_config(tree_height: usize, style: Style) -> TurtleConfig {
+    // Larger step than the generic tree theme — branches need to reach wide.
+    let base = (tree_height as f64 * 0.85) / 10.0;
+    match style {
+        Style::Upright => TurtleConfig {
+            step_len: (base * 1.1).max(1.5),
+            angle_deg: 28.0,
+            start_y_frac: 0.88,
+        },
+        Style::Wide => TurtleConfig {
+            // 45° so level-2 sub-branches land at 90° (horizontal);
+            // larger step so those arms reach the screen edges.
+            step_len: (base * 1.6).max(2.0),
+            angle_deg: 45.0,
+            // Start higher so drooping branches (135°) have room below.
+            start_y_frac: 0.80,
+        },
+        Style::Cascade => TurtleConfig {
+            step_len: (base * 1.3).max(1.5),
+            angle_deg: 38.0,
+            // Most room for cascade branches going well below trunk base.
+            start_y_frac: 0.72,
+        },
+        Style::Windswept => TurtleConfig {
+            step_len: (base * 1.1).max(1.5),
+            angle_deg: 22.0,
+            start_y_frac: 0.88,
+        },
+    }
+}
+
+/// Maximum L-system iterations per style.
+/// Fewer iterations for Wide keeps the primary arms visually dominant.
+fn style_max_iter(style: Style) -> usize {
+    match style {
+        Style::Wide => 3,
+        _ => 4,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Depth-aware renderer
+// ---------------------------------------------------------------------------
+
+const MID_BRANCH_CHARS: &[char] = &['/', '\\', '|', '-', '~'];
+const TIP_CHARS: &[char] = &[';', ':', '~', '-', '.'];
+
+fn render_depth_aware(grid: &Grid, seed: u64, mode: &Mode) -> Scene {
+    let palette = palette_for_mode(mode);
+    let mut scatter_rng = StdRng::seed_from_u64(seed);
+
+    // Build the leaf-cluster overlay from every X (Leaf) position.
+    let overlay = build_leaf_overlay(grid, &mut scatter_rng);
+
+    let mut scene = Scene::new(grid.width, grid.height);
+
+    #[allow(clippy::needless_range_loop)]
+    for row in 0..grid.height {
+        for col in 0..grid.width {
+            if let Some(cell) = scene_cell(grid, &overlay, &palette, row, col, seed) {
+                scene.set(row, col, cell);
+            }
+        }
+    }
+
+    scene
+}
+
+fn scene_cell(
+    grid: &Grid,
+    overlay: &[Vec<Option<usize>>],
     palette: &Palette,
-) {
-    let (r0i, c0i) = (r0 as isize, c0 as isize);
-    let (r1i, c1i) = (r1 as isize, c1 as isize);
-    let dr = (r1i - r0i).abs();
-    let dc = (c1i - c0i).abs();
-    let sr: isize = if r0i < r1i { 1 } else { -1 };
-    let sc: isize = if c0i < c1i { 1 } else { -1 };
-    let mut err = dr - dc;
-    let mut r = r0i;
-    let mut c = c0i;
+    row: usize,
+    col: usize,
+    seed: u64,
+) -> Option<SceneCell> {
+    // Leaf overlay wins.
+    if let Some(idx) = overlay[row][col] {
+        let shade = (row + col) % palette.leaves.len();
+        return Some(SceneCell {
+            ch: LEAF_CHARS[idx % LEAF_CHARS.len()],
+            fg: palette.leaf_color(shade),
+            layer: Layer::Leaf,
+            variant_idx: idx,
+        });
+    }
 
-    let ch = seg_char(r0i, c0i, r1i, c1i);
-    let layer = if is_trunk {
-        Layer::Trunk
-    } else {
-        Layer::Branch
-    };
-    let fg = if is_trunk {
-        palette.trunk_color(0)
-    } else {
-        palette.trunk_color(1 % palette.trunk.len())
-    };
+    let depth = grid.branch_depth[row][col] as usize;
 
-    loop {
-        if r >= 0 && c >= 0 && (r as usize) < scene.height && (c as usize) < scene.width {
-            scene.set(
-                r as usize,
-                c as usize,
-                SceneCell {
-                    ch,
-                    fg,
-                    layer,
-                    variant_idx: 0,
-                },
-            );
+    match grid.cells[row][col] {
+        Some(CellKind::Trunk) => {
+            let ch = trunk_char(grid, row, col);
+            Some(SceneCell {
+                ch,
+                fg: palette.trunk_color(0),
+                layer: Layer::Trunk,
+                variant_idx: 0,
+            })
         }
-        if r == r1i && c == c1i {
-            break;
+        Some(CellKind::Branch) => {
+            // At depth ≥ 3 (fine tips), blend ~35 % of cells into leaf chars
+            // so branch tips visually dissolve into the canopy.
+            if depth >= 3 {
+                let h = row.wrapping_mul(7).wrapping_add(col.wrapping_mul(13)) ^ seed as usize;
+                if h % 100 < 35 {
+                    let shade = (row + col) % palette.leaves.len();
+                    let ch_idx = h % LEAF_CHARS.len();
+                    return Some(SceneCell {
+                        ch: LEAF_CHARS[ch_idx],
+                        fg: palette.leaf_color(shade),
+                        layer: Layer::Leaf,
+                        variant_idx: ch_idx,
+                    });
+                }
+            }
+
+            let ch = branch_char(grid, row, col, depth, seed);
+            let color_idx = (depth / 2).min(palette.trunk.len() - 1);
+            Some(SceneCell {
+                ch,
+                fg: palette.trunk_color(color_idx),
+                layer: Layer::Branch,
+                variant_idx: 0,
+            })
         }
-        let e2 = 2 * err;
-        if e2 > -dc {
-            err -= dc;
-            r += sr;
+        Some(CellKind::Leaf) => {
+            // X marker — the overlay scatter handles this; show nothing here
+            // so we don't block leaf cells placed by the overlay.
+            None
         }
-        if e2 < dr {
-            err += dr;
-            c += sc;
+        None => None,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Character selection
+// ---------------------------------------------------------------------------
+
+fn trunk_char(grid: &Grid, row: usize, col: usize) -> char {
+    use crate::tree::branch_char_from_neighbors;
+    let base = branch_char_from_neighbors(grid, row, col);
+    // Mix in occasional texture char for bark feel.
+    let h = row.wrapping_mul(17).wrapping_add(col.wrapping_mul(31));
+    if h.is_multiple_of(8) {
+        '~'
+    } else {
+        base
+    }
+}
+
+fn branch_char(grid: &Grid, row: usize, col: usize, depth: usize, seed: u64) -> char {
+    use crate::tree::branch_char_from_neighbors;
+    let base = branch_char_from_neighbors(grid, row, col);
+    let h = row
+        .wrapping_mul(7)
+        .wrapping_add(col.wrapping_mul(13))
+        .wrapping_add(seed as usize);
+
+    match depth {
+        0 | 1 => {
+            if h.is_multiple_of(10) {
+                '~'
+            } else {
+                base
+            }
+        }
+        2 => {
+            if h.is_multiple_of(5) {
+                MID_BRANCH_CHARS[h % MID_BRANCH_CHARS.len()]
+            } else {
+                base
+            }
+        }
+        _ => {
+            if h.is_multiple_of(4) {
+                base
+            } else {
+                TIP_CHARS[h % TIP_CHARS.len()]
+            }
         }
     }
 }
 
-fn seg_char(r0: isize, c0: isize, r1: isize, c1: isize) -> char {
-    let dr = (r1 - r0).abs();
-    let dc = (c1 - c0).abs();
-    if dc == 0 {
-        return '|';
+// ---------------------------------------------------------------------------
+// Leaf overlay — large overlapping elliptical clusters from every X position
+// ---------------------------------------------------------------------------
+
+fn build_leaf_overlay(grid: &Grid, _rng: &mut StdRng) -> Vec<Vec<Option<usize>>> {
+    let mut overlay: Vec<Vec<Option<usize>>> = vec![vec![None; grid.width]; grid.height];
+
+    for row in 0..grid.height {
+        for col in 0..grid.width {
+            if grid.cells[row][col] != Some(CellKind::Leaf) {
+                continue;
+            }
+            let depth = grid.branch_depth[row][col] as usize;
+            // Cluster size scales with depth: deeper tips get smaller clusters.
+            let rx = match depth {
+                0 | 1 => 11usize,
+                2 => 9,
+                _ => 7,
+            };
+            let ry = rx / 2 + 1;
+
+            scatter_cluster(&mut overlay, row, col, rx, ry, grid.width, grid.height);
+        }
     }
-    if dr == 0 {
-        return '-';
-    }
-    let slope = dr as f64 / dc as f64;
-    if slope > 1.5 {
-        '|'
-    } else if slope < 0.5 {
-        '-'
-    } else if (c1 > c0) == (r1 < r0) {
-        '/'
-    } else {
-        '\\'
-    }
+
+    overlay
 }
 
-fn scatter_leaves(
-    scene: &mut Scene,
-    tip_row: usize,
-    tip_col: usize,
-    palette: &Palette,
-    rng: &mut StdRng,
+#[allow(clippy::needless_range_loop)]
+fn scatter_cluster(
+    overlay: &mut [Vec<Option<usize>>],
+    cy: usize,
+    cx: usize,
+    rx: usize,
+    ry: usize,
+    width: usize,
+    height: usize,
 ) {
-    let rx: usize = rng.random_range(7..12);
-    let ry: usize = rng.random_range(3..6);
-    let n: usize = rng.random_range(20..35);
+    let rx_f = rx as f64;
+    let ry_f = ry as f64;
 
-    for _ in 0..n {
-        let dx: f64 = rng.random_range(-(rx as f64)..=(rx as f64));
-        let dy: f64 = rng.random_range(-(ry as f64)..=(ry as f64));
-        if (dx / rx as f64).powi(2) + (dy / ry as f64).powi(2) > 1.0 {
+    let row_lo = cy.saturating_sub(ry);
+    let row_hi = (cy + ry).min(height.saturating_sub(1));
+
+    for row in row_lo..=row_hi {
+        let dy = (row as f64 - cy as f64) / ry_f;
+        if dy.abs() >= 1.0 {
             continue;
         }
-        let row = (tip_row as isize + dy as isize).clamp(0, scene.height as isize - 1) as usize;
-        let col = (tip_col as isize + dx as isize).clamp(0, scene.width as isize - 1) as usize;
-        let shade = (row + col) % palette.leaves.len();
-        let ch_idx = (row.wrapping_mul(7).wrapping_add(col.wrapping_mul(13))) % LEAF_CHARS.len();
-        scene.set(
-            row,
-            col,
-            SceneCell {
-                ch: LEAF_CHARS[ch_idx],
-                fg: palette.leaf_color(shade),
-                layer: Layer::Leaf,
-                variant_idx: ch_idx,
-            },
-        );
-    }
-}
+        let dx_max = rx_f * (1.0 - dy * dy).sqrt();
+        let col_lo = (cx as f64 - dx_max).ceil().max(0.0) as usize;
+        let col_hi = ((cx as f64 + dx_max).floor() as usize).min(width.saturating_sub(1));
 
-fn lerp_col(start: usize, end: usize, frac: f64, goes_right: bool) -> usize {
-    if goes_right {
-        start + ((end.saturating_sub(start)) as f64 * frac) as usize
-    } else {
-        start.saturating_sub(((start.saturating_sub(end)) as f64 * frac) as usize)
+        for col in col_lo..=col_hi {
+            // Hash-based fill at ~72 % density, varies per cell for organic look.
+            let h = row.wrapping_mul(2_654_435_761) ^ col.wrapping_mul(2_246_822_519);
+            if h % 100 < 72 {
+                let idx = h % LEAF_CHARS.len();
+                overlay[row][col] = Some(idx);
+            }
+        }
     }
 }
 
@@ -455,6 +390,7 @@ static BONSAI_FACTS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::themes::tree::TreeTheme;
 
     #[test]
     fn bonsai_theme_name() {
@@ -485,14 +421,14 @@ mod tests {
     }
 
     #[test]
-    fn bonsai_generate_step4_has_leaf_cells() {
+    fn bonsai_generate_has_leaf_cells() {
         let scene = BonsaiTheme.generate(42, 100, 40, &Mode::Standard, 4);
         let has_leaf = scene
             .cells
             .iter()
             .flatten()
             .any(|c| matches!(c, Some(sc) if sc.layer == Layer::Leaf));
-        assert!(has_leaf, "full growth should have leaf clusters");
+        assert!(has_leaf, "full growth should have leaf cells");
     }
 
     #[test]
@@ -539,6 +475,44 @@ mod tests {
         let small = BonsaiTheme.generate(42, 100, 40, &Mode::Standard, 0);
         let full = BonsaiTheme.generate(42, 100, 40, &Mode::Standard, 4);
         assert!(count(&full) > count(&small));
+    }
+
+    #[test]
+    fn bonsai_wide_style_produces_different_scene_than_upright() {
+        let up = BonsaiTheme.generate_styled(42, 100, 40, &Mode::Standard, 4, Style::Upright);
+        let wide = BonsaiTheme.generate_styled(42, 100, 40, &Mode::Standard, 4, Style::Wide);
+        let cu: Vec<_> = up
+            .cells
+            .iter()
+            .flatten()
+            .map(|c| c.as_ref().map(|s| s.ch))
+            .collect();
+        let cw: Vec<_> = wide
+            .cells
+            .iter()
+            .flatten()
+            .map(|c| c.as_ref().map(|s| s.ch))
+            .collect();
+        assert_ne!(cu, cw, "wide style should differ from upright");
+    }
+
+    #[test]
+    fn bonsai_and_tree_produce_different_scenes() {
+        let b = BonsaiTheme.generate(42, 100, 40, &Mode::Standard, 4);
+        let t = TreeTheme.generate(42, 100, 40, &Mode::Standard, 4);
+        let cb: Vec<_> = b
+            .cells
+            .iter()
+            .flatten()
+            .map(|c| c.as_ref().map(|s| s.ch))
+            .collect();
+        let ct: Vec<_> = t
+            .cells
+            .iter()
+            .flatten()
+            .map(|c| c.as_ref().map(|s| s.ch))
+            .collect();
+        assert_ne!(cb, ct, "bonsai and tree themes must differ");
     }
 
     #[test]
