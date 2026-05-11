@@ -181,6 +181,66 @@ pub fn subtree_sizes(nodes: &[Node]) -> Vec<usize> {
     sizes
 }
 
+/// For each node, the index of its first child (None if it has no children).
+/// "First" = lowest index in `nodes`. Used for Catmull-Rom smoothing — the
+/// child gives the "what comes after" control point.
+pub fn first_child_indices(nodes: &[Node]) -> Vec<Option<usize>> {
+    let mut first_child = vec![None; nodes.len()];
+    for (i, n) in nodes.iter().enumerate() {
+        if let Some(p) = n.parent {
+            if first_child[p].is_none() {
+                first_child[p] = Some(i);
+            }
+        }
+    }
+    first_child
+}
+
+// ---------------------------------------------------------------------------
+// Catmull-Rom spline — interpolates a smooth curve through P1..P2 using
+// neighbours P0 (before) and P3 (after) for tangent continuity.
+//
+// Formula (uniform Catmull-Rom, tau = 0.5):
+//   P(t) = 0.5 * (
+//       (2·P1)
+//     + (-P0 + P2)·t
+//     + (2·P0 - 5·P1 + 4·P2 - P3)·t²
+//     + (-P0 + 3·P1 - 3·P2 + P3)·t³
+//   )
+// At t=0 → P1, at t=1 → P2, with smooth tangents from P0 and P3.
+// ---------------------------------------------------------------------------
+
+pub fn catmull_rom(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: f64) -> Vec2 {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    let x = 0.5
+        * (2.0 * p1.x
+            + (-p0.x + p2.x) * t
+            + (2.0 * p0.x - 5.0 * p1.x + 4.0 * p2.x - p3.x) * t2
+            + (-p0.x + 3.0 * p1.x - 3.0 * p2.x + p3.x) * t3);
+    let y = 0.5
+        * (2.0 * p1.y
+            + (-p0.y + p2.y) * t
+            + (2.0 * p0.y - 5.0 * p1.y + 4.0 * p2.y - p3.y) * t2
+            + (-p0.y + 3.0 * p1.y - 3.0 * p2.y + p3.y) * t3);
+    Vec2::new(x, y)
+}
+
+/// First derivative of the Catmull-Rom spline — gives the tangent direction
+/// at parameter `t`. Used for choosing the per-cell directional character.
+pub fn catmull_rom_tangent(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: f64) -> Vec2 {
+    let t2 = t * t;
+    let x = 0.5
+        * ((-p0.x + p2.x)
+            + 2.0 * (2.0 * p0.x - 5.0 * p1.x + 4.0 * p2.x - p3.x) * t
+            + 3.0 * (-p0.x + 3.0 * p1.x - 3.0 * p2.x + p3.x) * t2);
+    let y = 0.5
+        * ((-p0.y + p2.y)
+            + 2.0 * (2.0 * p0.y - 5.0 * p1.y + 4.0 * p2.y - p3.y) * t
+            + 3.0 * (-p0.y + 3.0 * p1.y - 3.0 * p2.y + p3.y) * t2);
+    Vec2::new(x, y)
+}
+
 /// Indices of leaf nodes (no children).
 pub fn leaf_indices(nodes: &[Node]) -> Vec<usize> {
     let mut has_child = vec![false; nodes.len()];
@@ -373,6 +433,68 @@ mod tests {
         ];
         let leaves = leaf_indices(&nodes);
         assert_eq!(leaves, vec![1, 2]);
+    }
+
+    #[test]
+    fn catmull_rom_passes_through_p1_at_t_zero() {
+        let p0 = Vec2::new(0.0, 0.0);
+        let p1 = Vec2::new(1.0, 2.0);
+        let p2 = Vec2::new(3.0, 5.0);
+        let p3 = Vec2::new(4.0, 7.0);
+        let r = catmull_rom(p0, p1, p2, p3, 0.0);
+        assert!((r.x - p1.x).abs() < 1e-9, "x at t=0 should equal p1.x");
+        assert!((r.y - p1.y).abs() < 1e-9, "y at t=0 should equal p1.y");
+    }
+
+    #[test]
+    fn catmull_rom_passes_through_p2_at_t_one() {
+        let p0 = Vec2::new(0.0, 0.0);
+        let p1 = Vec2::new(1.0, 2.0);
+        let p2 = Vec2::new(3.0, 5.0);
+        let p3 = Vec2::new(4.0, 7.0);
+        let r = catmull_rom(p0, p1, p2, p3, 1.0);
+        assert!((r.x - p2.x).abs() < 1e-9, "x at t=1 should equal p2.x");
+        assert!((r.y - p2.y).abs() < 1e-9, "y at t=1 should equal p2.y");
+    }
+
+    #[test]
+    fn catmull_rom_smooths_collinear_points() {
+        // 4 collinear points: curve should stay on the line at t=0.5
+        let p0 = Vec2::new(0.0, 0.0);
+        let p1 = Vec2::new(1.0, 1.0);
+        let p2 = Vec2::new(2.0, 2.0);
+        let p3 = Vec2::new(3.0, 3.0);
+        let mid = catmull_rom(p0, p1, p2, p3, 0.5);
+        // Midpoint of p1-p2 is (1.5, 1.5)
+        assert!((mid.x - 1.5).abs() < 1e-9);
+        assert!((mid.y - 1.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn first_child_indices_returns_first_child_only() {
+        let nodes = vec![
+            Node {
+                pos: Vec2::new(0.0, 0.0),
+                parent: None,
+            },
+            Node {
+                pos: Vec2::new(1.0, 0.0),
+                parent: Some(0),
+            },
+            Node {
+                pos: Vec2::new(2.0, 0.0),
+                parent: Some(0),
+            }, // also child of 0
+            Node {
+                pos: Vec2::new(3.0, 0.0),
+                parent: Some(1),
+            },
+        ];
+        let fc = first_child_indices(&nodes);
+        assert_eq!(fc[0], Some(1)); // first child of root is node 1
+        assert_eq!(fc[1], Some(3));
+        assert_eq!(fc[2], None);
+        assert_eq!(fc[3], None);
     }
 
     #[test]

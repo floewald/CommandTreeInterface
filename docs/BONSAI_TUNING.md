@@ -82,7 +82,26 @@ Branch thickness in cells = `log2(subtree_size) × trunk_width_scale`, clamped t
 | `0.7` | Thick trunk (4), prominent secondaries |
 | `1.0+` | Everything saturates at 4 (clipped) |
 
-### E. Foliage — leaf particles
+### E. Branch character softening — module constants in `bonsai.rs`
+
+Two file-level constants near `draw_smooth_segment` control how branches blend
+visually:
+
+| Constant | Default | Effect |
+|----------|---------|--------|
+| `SOFTEN_PCT` | `30` | Percent of branch cells replaced with a random softener char (no direction). Higher = blurrier branches that hide elbow joins between segments. |
+| `SOFTENER_CHARS` | `['~', ';', ':', '=']` | The pool of softener characters. |
+
+**To make branches sharper / more "stick"**: lower `SOFTEN_PCT` to 10–15
+**To make branches more textured / blurry**: raise to 40–50
+**To change the texture style**: edit `SOFTENER_CHARS` (e.g. add `'.'` for sparser texture, use `['*', '+']` for a different aesthetic)
+
+Branch geometry is also smoothed via Catmull-Rom splines (each parent→child
+edge is sampled along a curve, not drawn as a straight line). This is wired
+in `draw_smooth_segment` and isn't a tunable knob, but is what removes the
+visible "elbows" you'd see with straight Bresenham lines.
+
+### F. Foliage — leaf particles
 
 Each branch tip spawns particles that walk for a few steps with gravity, dropping
 random leaf chars at each position.
@@ -137,6 +156,9 @@ Add a new `Style` enum variant in `src/cli.rs`, then add a match arm in
 - `src/sca.rs` — generic Space Colonization Algorithm (vectors, growth loop, ellipse sampling)
 - `src/themes/bonsai.rs` — bonsai-specific config + rendering
   - `StyleConfig::for_style` — **the tuning knobs**
-  - `thickness_for` — branch width formula (line ~262)
-  - `direction_char` — character picked per slope (line ~325)
-  - `spawn_leaf_particles` — leaf walk + gravity (line ~360)
+  - `SOFTEN_PCT` / `SOFTENER_CHARS` — character blending (top of rendering section)
+  - `thickness_for` — branch width formula
+  - `direction_char` — base character picked per tangent
+  - `draw_smooth_segment` — Catmull-Rom curve sampler with softening
+  - `spawn_leaf_particles` — leaf walk + gravity
+- `src/sca.rs` — generic SCA + Catmull-Rom helpers (`catmull_rom`, `catmull_rom_tangent`, `first_child_indices`)

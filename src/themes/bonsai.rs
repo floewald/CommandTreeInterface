@@ -4,8 +4,8 @@ use rand::RngExt;
 use crate::cli::{Mode, Style};
 use crate::lsystem::LSystem;
 use crate::sca::{
-    ellipse_cloud, grow_from, leaf_indices, sca_rng, straight_trunk, subtree_sizes, Node,
-    ScaParams, Vec2,
+    catmull_rom, catmull_rom_tangent, ellipse_cloud, first_child_indices, grow_from, leaf_indices,
+    sca_rng, straight_trunk, subtree_sizes, Node, ScaParams, Vec2,
 };
 use crate::theme::{Decoration, Layer, Scene, SceneCell, Theme};
 use crate::tree::{day_of_year_today, palette_for_mode, LEAF_CHARS};
@@ -247,15 +247,22 @@ fn render_tree(
     // Subtree sizes for thickness — computed on the FULL tree so revealing
     // fewer nodes still shows the right thickness for what is shown.
     let sizes = subtree_sizes(full);
+    let first_child = first_child_indices(full);
 
-    // Draw branches: each non-root node draws a line from its parent to itself.
-    // Skip the root.
+    // Draw branches: each non-root node draws a Catmull-Rom curve from its
+    // parent to itself, smoothed by the grandparent and the node's first child.
     for (i, node) in revealed.iter().enumerate().skip(1) {
-        let parent = &full[node.parent.unwrap()];
+        let parent_idx = node.parent.unwrap();
+        let parent = &full[parent_idx];
+        let p0 = full[parent.parent.unwrap_or(parent_idx)].pos; // grandparent or parent
+        let p1 = parent.pos;
+        let p2 = node.pos;
+        let p3 = first_child[i].map(|c| full[c].pos).unwrap_or(node.pos);
+
         let thickness = thickness_for(sizes[i], cfg.trunk_width_scale);
-        let is_trunk = sizes[i] >= full.len() / 2; // very thick branches = trunk
-        draw_thick_line(
-            &mut scene, parent.pos, node.pos, thickness, is_trunk, &palette, seed,
+        let is_trunk = sizes[i] >= full.len() / 2;
+        draw_smooth_segment(
+            &mut scene, p0, p1, p2, p3, thickness, is_trunk, &palette, seed,
         );
     }
 
@@ -281,58 +288,75 @@ fn thickness_for(subtree_size: usize, scale: f64) -> usize {
 }
 
 // ---------------------------------------------------------------------------
-// Thick line rasterisation: walk along the line in unit steps, at each step
-// stamp `width` cells perpendicular to the line direction.
+// Smooth segment rendering
+//
+// We sample a Catmull-Rom curve from P1 to P2 (using P0 and P3 as tangent
+// anchors). At each sample we:
+//   1. Pick a directional char from the curve TANGENT at that point.
+//   2. With probability SOFTEN_PCT/100, swap it for a random softener char
+//      (`~ ; : =`) — these blend visually because they have no strong
+//      direction, hiding the "elbow" where one straight segment would have
+//      met the next.
+//   3. Stamp `width` cells perpendicular to the tangent.
+//
+// This implements both improvements together: smooth geometry (curves) and
+// smooth characters (softeners).
 // ---------------------------------------------------------------------------
 
-fn draw_thick_line(
+const SOFTEN_PCT: usize = 30;
+const SOFTENER_CHARS: &[char] = &['~', ';', ':', '='];
+
+#[allow(clippy::too_many_arguments)]
+fn draw_smooth_segment(
     scene: &mut Scene,
-    a: Vec2,
-    b: Vec2,
+    p0: Vec2,
+    p1: Vec2,
+    p2: Vec2,
+    p3: Vec2,
     width: usize,
     is_trunk: bool,
     palette: &crate::color::Palette,
     seed: u64,
 ) {
-    let dir = b.sub(a);
-    let len = dir.length();
-    if len < 0.5 {
+    let seg_len = p1.distance_to(p2);
+    if seg_len < 0.5 {
         return;
     }
-    let step = Vec2::new(dir.x / len, dir.y / len);
-    let perp = Vec2::new(-step.y, step.x);
-
-    let n = len.ceil() as usize + 1;
+    // 2 samples per cell of length, so adjacent stamps fully cover the curve.
+    let n_samples = (seg_len * 2.0).ceil() as usize + 1;
     let layer = if is_trunk {
         Layer::Trunk
     } else {
         Layer::Branch
     };
-    let ch_base = direction_char(step);
+    let depth_idx = if is_trunk { 0 } else { 1 };
+    let fg = palette.trunk_color(depth_idx);
 
-    for i in 0..n {
-        let t = i as f64;
-        let p = a.add(step.scale(t));
-        // Stamp perpendicular cells from -w/2 to +w/2.
+    for s in 0..n_samples {
+        let t = s as f64 / n_samples as f64;
+        let pos = catmull_rom(p0, p1, p2, p3, t);
+        let tangent = catmull_rom_tangent(p0, p1, p2, p3, t).normalize();
+        let perp = Vec2::new(-tangent.y, tangent.x);
+        let ch_dir = direction_char(tangent);
+
         let half = (width as f64 - 1.0) / 2.0;
         let mut k = -half;
         while k <= half + 1e-6 {
-            let q = p.add(perp.scale(k));
+            let q = pos.add(perp.scale(k));
             let row = q.y.round() as isize;
             let col = q.x.round() as isize;
             if row >= 0 && col >= 0 && (row as usize) < scene.height && (col as usize) < scene.width
             {
                 let row = row as usize;
                 let col = col as usize;
-                // Don't overwrite leaves we've already placed (unlikely here).
+                // Position-hashed character pick — same cell always gets the
+                // same char, so the result is deterministic per seed.
                 let h = (row.wrapping_mul(7) ^ col.wrapping_mul(13) ^ seed as usize) % 100;
-                let ch = if h < 25 {
-                    bark_texture_char(ch_base)
+                let ch = if h < SOFTEN_PCT {
+                    SOFTENER_CHARS[h % SOFTENER_CHARS.len()]
                 } else {
-                    ch_base
+                    ch_dir
                 };
-                let depth_idx = if is_trunk { 0 } else { 1 };
-                let fg = palette.trunk_color(depth_idx);
                 scene.set(
                     row,
                     col,
@@ -370,14 +394,6 @@ fn direction_char(step: Vec2) -> char {
         '\\'
     } else {
         '/'
-    }
-}
-
-fn bark_texture_char(base: char) -> char {
-    match base {
-        '|' => '~',
-        '-' => '~',
-        _ => base,
     }
 }
 
