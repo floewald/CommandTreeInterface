@@ -115,20 +115,26 @@ edge is sampled along a curve, not drawn as a straight line). This is wired
 in `draw_smooth_segment` and isn't a tunable knob, but is what removes the
 visible "elbows" you'd see with straight Bresenham lines.
 
-### F. Foliage — leaf particles
+### F. Foliage — leaf clusters
 
-Each branch tip spawns particles that walk for a few steps with gravity, dropping
-random leaf chars at each position.
+Each branch tip scatters leaves uniformly inside an ellipse centred slightly
+below the tip. The ellipse is `leaf_radius` wide × `leaf_radius * 1.3` tall,
+and the centre sits `leaf_droop` cells below the tip.
 
 | Field | Meaning | Typical |
 |-------|---------|---------|
-| `leaves_per_tip` | Particles per tip | `3..8` |
-| `leaf_walk_steps` | How many steps each particle takes | `4..8` |
-| `leaf_gravity` | Per-step downward acceleration on particles | `0.1..0.4` |
+| `leaves_per_tip` | Cells scattered per cluster | `8..18` |
+| `leaf_radius` | Cluster size in cells (horizontal) | `2.0..4.0` |
+| `leaf_droop` | Vertical offset of cluster centre below tip | `0.0..1.5` |
 
-**To make foliage denser**: more `leaves_per_tip` or longer `leaf_walk_steps`
-**To make foliage hang lower**: increase `leaf_gravity`
-**To make foliage tighter to branches**: shorter `leaf_walk_steps`
+**To make foliage denser**: more `leaves_per_tip` (12 → 16+)
+**To make clusters bigger**: larger `leaf_radius` (2.5 → 3.5)
+**To make foliage hang lower**: increase `leaf_droop` (0.6 → 1.2)
+**To make tight tufts**: smaller `leaf_radius` (~2.0) with high `leaves_per_tip`
+
+Note: clusters from neighbouring tips overlap to form the canopy mass. The
+total visible foliage cells per scene is roughly `leaves_per_tip × n_tips`,
+where `n_tips` ≈ 60 % of total attractor count.
 
 ## Common adjustments
 
@@ -174,5 +180,5 @@ Add a new `Style` enum variant in `src/cli.rs`, then add a match arm in
   - `thickness_for` — branch width formula
   - `direction_char` — base character picked per tangent
   - `draw_smooth_segment` — Catmull-Rom curve sampler with softening
-  - `spawn_leaf_particles` — leaf walk + gravity
+  - `spawn_leaf_cluster` — uniform ellipse scatter for each branch tip
 - `src/sca.rs` — generic SCA + Catmull-Rom helpers (`catmull_rom`, `catmull_rom_tangent`, `first_child_indices`)

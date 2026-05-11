@@ -132,12 +132,12 @@ struct StyleConfig {
     trunk_curve: f64,
     /// Trunk thickness scaling — multiplied by log2(subtree_size).
     trunk_width_scale: f64,
-    /// Per-leaf-tip particle count.
+    /// Number of leaves to scatter per branch tip.
     leaves_per_tip: usize,
-    /// How many steps each leaf particle walks.
-    leaf_walk_steps: usize,
-    /// Gravity applied to leaf particles per step.
-    leaf_gravity: f64,
+    /// Cluster radius in cells. Ellipse is `radius` wide × `radius * 1.3` tall.
+    leaf_radius: f64,
+    /// Vertical offset of cluster centre below the branch tip ("hang").
+    leaf_droop: f64,
 }
 
 impl StyleConfig {
@@ -172,9 +172,9 @@ impl StyleConfig {
                 trunk_segments: 5,
                 trunk_curve: 2.0,
                 trunk_width_scale: 0.5,
-                leaves_per_tip: 6,
-                leaf_walk_steps: 5,
-                leaf_gravity: 0.15,
+                leaves_per_tip: 12,
+                leaf_radius: 2.5,
+                leaf_droop: 0.6,
             },
             Style::Wide => StyleConfig {
                 sca: ScaParams {
@@ -199,9 +199,9 @@ impl StyleConfig {
                 trunk_segments: 4,
                 trunk_curve: 1.2,
                 trunk_width_scale: 0.55,
-                leaves_per_tip: 6,
-                leaf_walk_steps: 6,
-                leaf_gravity: 0.18,
+                leaves_per_tip: 14,
+                leaf_radius: 3.0,
+                leaf_droop: 0.7,
             },
             Style::Cascade => StyleConfig {
                 sca: ScaParams {
@@ -234,9 +234,9 @@ impl StyleConfig {
                 trunk_segments: 4,
                 trunk_curve: 2.5, // dramatic curve into the cascade
                 trunk_width_scale: 0.55,
-                leaves_per_tip: 7,
-                leaf_walk_steps: 6,
-                leaf_gravity: 0.25,
+                leaves_per_tip: 14,
+                leaf_radius: 2.8,
+                leaf_droop: 1.0, // heavier hang for cascade aesthetic
             },
             Style::Windswept => StyleConfig {
                 sca: ScaParams {
@@ -267,9 +267,9 @@ impl StyleConfig {
                 trunk_segments: 5,
                 trunk_curve: 2.5,
                 trunk_width_scale: 0.5,
-                leaves_per_tip: 6,
-                leaf_walk_steps: 5,
-                leaf_gravity: 0.15,
+                leaves_per_tip: 12,
+                leaf_radius: 2.5,
+                leaf_droop: 0.6,
             },
         }
     }
@@ -321,12 +321,12 @@ fn render_tree(
         );
     }
 
-    // Particle leaves at each revealed leaf node.
+    // Leaf clusters at each revealed leaf node.
     let leaves = leaf_indices(revealed);
     let mut leaf_rng = sca_rng(seed ^ 0xC0FFEE);
     for &li in &leaves {
         let pos = revealed[li].pos;
-        spawn_leaf_particles(&mut scene, pos, cfg, &palette, &mut leaf_rng);
+        spawn_leaf_cluster(&mut scene, pos, cfg, &palette, &mut leaf_rng);
     }
 
     scene
@@ -453,59 +453,78 @@ fn direction_char(step: Vec2) -> char {
 }
 
 // ---------------------------------------------------------------------------
-// Particle leaves — each leaf walks a few steps, gravity pulls them down,
-// dropping a random leaf char at each position.
+// Leaf clusters — uniform random scatter inside a slightly-tall ellipse,
+// centred a little below the branch tip (so foliage hangs).
+//
+// Why scatter and not particle walks?  Walking N steps from a normalised
+// random start vector produces a *line* of N leaves, not a cluster.  With
+// only a handful of particles per tip, you visibly see those rays radiating
+// at discrete angles (a 2D random unit vector mostly snaps to ±X / ±Y / ±45°
+// after rounding to cells).  A scattered cluster has no preferred direction
+// and stays compact, which reads as a leaf tuft rather than a starburst.
 // ---------------------------------------------------------------------------
 
-fn spawn_leaf_particles(
+fn spawn_leaf_cluster(
     scene: &mut Scene,
     origin: Vec2,
     cfg: &StyleConfig,
     palette: &crate::color::Palette,
     rng: &mut StdRng,
 ) {
-    for _ in 0..cfg.leaves_per_tip {
-        let mut vel =
-            Vec2::new(rng.random_range(-1.0..=1.0), rng.random_range(-1.0..=1.0)).normalize();
-        // Start with slight upward bias so leaves hang from the tip.
-        vel = vel.add(Vec2::new(0.0, -0.3)).normalize();
+    let rx = cfg.leaf_radius;
+    // Cluster ellipse is ~30 % taller than wide — looks more like real foliage
+    // (gravity squashes branches' leaf masses vertically).
+    let ry = cfg.leaf_radius * 1.3;
+    // Cluster centre offset down: leaves "hang" slightly below the branch tip.
+    let cluster_centre = origin.add(Vec2::new(0.0, cfg.leaf_droop));
 
-        let mut pos = origin;
-        for i in 0..cfg.leaf_walk_steps {
-            pos = pos.add(vel);
-            // Gravity weight grows with step index → leaves droop more at the end.
-            let weight = (i + 1) as f64 / cfg.leaf_walk_steps as f64;
-            vel = vel.add(Vec2::new(0.0, cfg.leaf_gravity * weight));
+    let target = cfg.leaves_per_tip;
+    let mut placed = 0;
+    let mut tries = 0;
+    let max_tries = target * 4;
 
-            let row = pos.y.round() as isize;
-            let col = pos.x.round() as isize;
-            if row < 0 || col < 0 || (row as usize) >= scene.height || (col as usize) >= scene.width
-            {
-                continue;
-            }
-            let row = row as usize;
-            let col = col as usize;
-
-            let ch_idx = (row.wrapping_mul(7) ^ col.wrapping_mul(13)) % LEAF_CHARS.len();
-            let shade = (row + col + i) % palette.leaves.len();
-            // Don't paint over trunk cells — keep the trunk visible.
-            let is_trunk = scene.cells[row][col]
-                .as_ref()
-                .map(|c| c.layer == Layer::Trunk)
-                .unwrap_or(false);
-            if !is_trunk {
-                scene.set(
-                    row,
-                    col,
-                    SceneCell {
-                        ch: LEAF_CHARS[ch_idx],
-                        fg: palette.leaf_color(shade),
-                        layer: Layer::Leaf,
-                        variant_idx: ch_idx,
-                    },
-                );
-            }
+    while placed < target && tries < max_tries {
+        tries += 1;
+        let dx: f64 = rng.random_range(-rx..=rx);
+        let dy: f64 = rng.random_range(-ry..=ry);
+        // Reject points outside the ellipse.
+        if (dx / rx).powi(2) + (dy / ry).powi(2) > 1.0 {
+            continue;
         }
+
+        let pos = cluster_centre.add(Vec2::new(dx, dy));
+        let row = pos.y.round() as isize;
+        let col = pos.x.round() as isize;
+        if row < 0 || col < 0 || (row as usize) >= scene.height || (col as usize) >= scene.width {
+            placed += 1;
+            continue;
+        }
+        let row = row as usize;
+        let col = col as usize;
+
+        // Don't paint over trunk cells — keep the trunk visible.
+        let is_trunk = scene.cells[row][col]
+            .as_ref()
+            .map(|c| c.layer == Layer::Trunk)
+            .unwrap_or(false);
+        if is_trunk {
+            placed += 1;
+            continue;
+        }
+
+        let ch_idx = (row.wrapping_mul(7) ^ col.wrapping_mul(13)) % LEAF_CHARS.len();
+        let shade = (row + col) % palette.leaves.len();
+        scene.set(
+            row,
+            col,
+            SceneCell {
+                ch: LEAF_CHARS[ch_idx],
+                fg: palette.leaf_color(shade),
+                layer: Layer::Leaf,
+                variant_idx: ch_idx,
+            },
+        );
+        placed += 1;
     }
 }
 
