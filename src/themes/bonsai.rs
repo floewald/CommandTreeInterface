@@ -4,8 +4,8 @@ use rand::RngExt;
 use crate::cli::{Mode, Style};
 use crate::lsystem::LSystem;
 use crate::sca::{
-    catmull_rom, catmull_rom_tangent, ellipse_cloud, first_child_indices, grow_from, leaf_indices,
-    sca_rng, straight_trunk, subtree_sizes, Node, ScaParams, Vec2,
+    catmull_rom, catmull_rom_tangent, curved_trunk, ellipse_cloud, first_child_indices, grow_from,
+    leaf_indices, sca_rng, subtree_sizes, Node, ScaParams, Vec2,
 };
 use crate::theme::{Decoration, Layer, Scene, SceneCell, Theme};
 use crate::tree::{day_of_year_today, palette_for_mode, LEAF_CHARS};
@@ -87,12 +87,20 @@ impl BonsaiTheme {
         // 1. Place attractor cloud(s) for this style
         let attractors = build_attractors(&cfg, &mut rng);
 
-        // 2. Pre-grow a trunk from the pot up to the canopy floor.
-        // SCA can't reach the canopy from a single root one influence-radius
-        // away — we hand it a starting trunk it can branch from.
+        // 2. Pre-grow a curved trunk from the pot up to the canopy floor.
+        // The trunk gets a sine-wave horizontal offset (bonsai S-curve);
+        // the Catmull-Rom renderer then traces a smooth curve through it.
+        // Separate RNG so trunk parameters don't shift attractor placement.
         let root = Vec2::new(width as f64 / 2.0, height as f64 - 1.0);
         let trunk_top = Vec2::new(width as f64 / 2.0, cfg.trunk_top_y);
-        let trunk = straight_trunk(root, trunk_top, cfg.trunk_segments);
+        let mut trunk_rng = sca_rng(seed.wrapping_add(0xBAD_BEEF));
+        let trunk = curved_trunk(
+            root,
+            trunk_top,
+            cfg.trunk_segments,
+            cfg.trunk_curve,
+            &mut trunk_rng,
+        );
 
         // 3. Grow SCA from the pre-built trunk
         let nodes = grow_from(trunk, attractors, &cfg.sca);
@@ -119,6 +127,9 @@ struct StyleConfig {
     trunk_top_y: f64,
     /// How many segments the pre-trunk is split into.
     trunk_segments: usize,
+    /// Maximum horizontal offset of the trunk's S-curve, in cells.
+    /// 0.0 = straight trunk; 2.0–3.0 = natural bonsai bend.
+    trunk_curve: f64,
     /// Trunk thickness scaling — multiplied by log2(subtree_size).
     trunk_width_scale: f64,
     /// Per-leaf-tip particle count.
@@ -145,11 +156,23 @@ impl StyleConfig {
                     gravity: 0.05,
                     max_iterations: 200,
                 },
-                attractor_clouds: vec![(cx, canopy_cy, w as f64 * 0.20, h as f64 * 0.28, 60)],
+                attractor_clouds: vec![
+                    // main canopy
+                    (cx, canopy_cy, w as f64 * 0.20, h as f64 * 0.28, 60),
+                    // dense crown above the main canopy → more leaves at the top
+                    (
+                        cx,
+                        canopy_cy - h as f64 * 0.10,
+                        w as f64 * 0.13,
+                        h as f64 * 0.08,
+                        30,
+                    ),
+                ],
                 trunk_top_y: h as f64 * 0.65,
-                trunk_segments: 4,
+                trunk_segments: 5,
+                trunk_curve: 2.0,
                 trunk_width_scale: 0.5,
-                leaves_per_tip: 5,
+                leaves_per_tip: 6,
                 leaf_walk_steps: 5,
                 leaf_gravity: 0.15,
             },
@@ -161,11 +184,22 @@ impl StyleConfig {
                     gravity: 0.10,
                     max_iterations: 200,
                 },
-                attractor_clouds: vec![(cx, canopy_cy, w as f64 * 0.32, h as f64 * 0.20, 80)],
+                attractor_clouds: vec![
+                    (cx, canopy_cy, w as f64 * 0.32, h as f64 * 0.20, 80),
+                    // wide flat crown
+                    (
+                        cx,
+                        canopy_cy - h as f64 * 0.07,
+                        w as f64 * 0.22,
+                        h as f64 * 0.06,
+                        35,
+                    ),
+                ],
                 trunk_top_y: h as f64 * 0.70,
-                trunk_segments: 3,
+                trunk_segments: 4,
+                trunk_curve: 1.2,
                 trunk_width_scale: 0.55,
-                leaves_per_tip: 5,
+                leaves_per_tip: 6,
                 leaf_walk_steps: 6,
                 leaf_gravity: 0.18,
             },
@@ -179,6 +213,15 @@ impl StyleConfig {
                 },
                 attractor_clouds: vec![
                     (cx, canopy_cy, w as f64 * 0.22, h as f64 * 0.20, 50),
+                    // top crown
+                    (
+                        cx,
+                        canopy_cy - h as f64 * 0.06,
+                        w as f64 * 0.13,
+                        h as f64 * 0.06,
+                        22,
+                    ),
+                    // cascade cluster reaching down past the pot
                     (
                         cx + w as f64 * 0.22,
                         pot_top - h as f64 * 0.15,
@@ -188,9 +231,10 @@ impl StyleConfig {
                     ),
                 ],
                 trunk_top_y: h as f64 * 0.70,
-                trunk_segments: 3,
+                trunk_segments: 4,
+                trunk_curve: 2.5, // dramatic curve into the cascade
                 trunk_width_scale: 0.55,
-                leaves_per_tip: 6,
+                leaves_per_tip: 7,
                 leaf_walk_steps: 6,
                 leaf_gravity: 0.25,
             },
@@ -202,17 +246,28 @@ impl StyleConfig {
                     gravity: 0.08,
                     max_iterations: 200,
                 },
-                attractor_clouds: vec![(
-                    cx + w as f64 * 0.18,
-                    canopy_cy,
-                    w as f64 * 0.25,
-                    h as f64 * 0.20,
-                    70,
-                )],
+                attractor_clouds: vec![
+                    (
+                        cx + w as f64 * 0.18,
+                        canopy_cy,
+                        w as f64 * 0.25,
+                        h as f64 * 0.20,
+                        70,
+                    ),
+                    // crown also offset to the windswept side
+                    (
+                        cx + w as f64 * 0.20,
+                        canopy_cy - h as f64 * 0.07,
+                        w as f64 * 0.15,
+                        h as f64 * 0.06,
+                        25,
+                    ),
+                ],
                 trunk_top_y: h as f64 * 0.65,
-                trunk_segments: 4,
+                trunk_segments: 5,
+                trunk_curve: 2.5,
                 trunk_width_scale: 0.5,
-                leaves_per_tip: 5,
+                leaves_per_tip: 6,
                 leaf_walk_steps: 5,
                 leaf_gravity: 0.15,
             },

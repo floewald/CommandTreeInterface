@@ -25,20 +25,26 @@ Each style has 11 dials. Group them by what they control.
 ### A. Where the canopy is — `attractor_clouds: Vec<(cx, cy, rx, ry, n)>`
 
 A list of elliptical clouds of attractor points. Branches grow toward them.
+**Multiple clouds let you stack canopy regions** (main + crown for top density,
+main + cascade cluster reaching past the pot, etc.).
 
 | Field | Meaning | Typical range |
 |-------|---------|---------------|
 | `cx`, `cy` | Cloud centre in cells (cx ≈ width/2 for symmetric trees) | depends on screen |
-| `rx`, `ry` | Half-width and half-height of the ellipse | `w*0.15..0.4`, `h*0.15..0.30` |
-| `n` | How many attractor points to scatter inside | `40..120` |
+| `rx`, `ry` | Half-width and half-height of the ellipse | `w*0.10..0.35`, `h*0.05..0.30` |
+| `n` | How many attractor points to scatter inside | `20..120` |
 
-**To make canopy denser**: more points (`n`) or smaller cloud (`rx`, `ry` smaller)
-**To make canopy wider**: bigger `rx`
-**To add a cascade arm**: append a second cloud below+offset:
+Each style ships with at minimum a main canopy + a "crown" cloud above it.
+The crown puts denser attractors near the top so more branch tips form
+there → more leaves at the top.
+
+**To make canopy denser overall**: more `n` in each cloud
+**To make the top crown denser**: increase `n` of the crown cloud, or shrink it
+**To add a cascade arm**: append a third cloud below+offset:
 ```rust
 (cx + w*0.22, pot_top - h*0.15, w*0.13, h*0.18, 30),
 ```
-**To make windswept**: shift `cx` off-centre (`cx + w*0.18`)
+**To make windswept**: shift `cx` off-centre (`cx + w*0.18`) for both clouds
 
 ### B. How branches grow — `sca: ScaParams`
 
@@ -56,20 +62,28 @@ A list of elliptical clouds of attractor points. Branches grow toward them.
 **To increase branching at every step**: larger `influence_radius`
 (more attractors influence each tip → more vote vectors → more child nodes)
 
-### C. The pre-trunk — `trunk_top_y` + `trunk_segments`
+### C. The pre-trunk — `trunk_top_y` + `trunk_segments` + `trunk_curve`
 
 SCA can't reach the canopy from a single root one influence-radius away, so we
-hand it a starting trunk that goes straight up from the pot to just below the
-canopy. Then SCA branches from there.
+hand it a starting trunk that goes from the pot up to just below the canopy.
+Then SCA branches from there.
 
-| Field | Meaning |
-|-------|---------|
-| `trunk_top_y` | Y-coord where pre-trunk ends (smaller = taller trunk reaching higher) |
-| `trunk_segments` | How many nodes the trunk is split into (more = SCA branches at more heights) |
+| Field | Meaning | Typical |
+|-------|---------|---------|
+| `trunk_top_y` | Y-coord where pre-trunk ends (smaller = taller trunk reaching higher) | `h * 0.55..0.75` |
+| `trunk_segments` | How many nodes the trunk is split into | `3..6` |
+| `trunk_curve` | Max horizontal offset of the trunk's S-curve, in cells | `0.0..3.5` |
+
+The trunk is curved using a `sin(t·π·freq) · sin(t·π) · curve · ±1` formula so
+the endpoints stay on the straight axis (the root touches the pot, the top
+reaches the canopy floor) but the middle bends. The Catmull-Rom renderer
+traces a smooth curve through the result.
 
 **To make trunk shorter**: increase `trunk_top_y` (e.g. `h * 0.75`)
 **To make trunk taller**: decrease `trunk_top_y` (e.g. `h * 0.50`)
-**To allow side branches lower on the trunk**: more `trunk_segments` (4–6)
+**To make trunk perfectly straight**: `trunk_curve = 0.0`
+**To get a more dramatic S-curve**: `trunk_curve = 3.0..3.5`
+**More segments** = the renderer has more control points to curve through (smoother bend)
 
 ### D. Branch thickness — `trunk_width_scale`
 

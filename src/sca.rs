@@ -152,6 +152,7 @@ pub fn grow(root: Vec2, attractors: Vec<Vec2>, p: &ScaParams) -> Vec<Node> {
 
 /// Build a straight trunk from `root` upward in `n` segments, returning the
 /// nodes (root is index 0, last node is index n).
+#[cfg(test)]
 pub fn straight_trunk(root: Vec2, top: Vec2, segments: usize) -> Vec<Node> {
     let mut nodes = vec![Node {
         pos: root,
@@ -162,6 +163,50 @@ pub fn straight_trunk(root: Vec2, top: Vec2, segments: usize) -> Vec<Node> {
     for i in 1..=segments {
         nodes.push(Node {
             pos: Vec2::new(root.x + dx * i as f64, root.y + dy * i as f64),
+            parent: Some(i - 1),
+        });
+    }
+    nodes
+}
+
+/// Build a trunk from `root` to `top` with an optional horizontal sine curve.
+///
+/// `curve_amount` = maximum horizontal offset in cells at the curve's peak.
+/// 0.0 produces a straight trunk; 2.0–3.0 gives a natural bonsai S-curve.
+///
+/// Math:
+///   For each segment i at fraction t = i/segments along the trunk:
+///     base    = lerp(root, top, t)               (point on the straight line)
+///     envelope= sin(t · π)                       (0 at endpoints, 1 at midpoint)
+///     curve   = sin(t · π · frequency)           (the bend pattern)
+///     offset  = curve · envelope · curve_amount · direction
+///   With frequency ≈ 2.0 the result is an S-curve (one bend each way).
+///   The envelope guarantees the trunk endpoints stay on the straight line,
+///   so the root touches the pot and the top reaches the canopy as planned.
+pub fn curved_trunk(
+    root: Vec2,
+    top: Vec2,
+    segments: usize,
+    curve_amount: f64,
+    rng: &mut StdRng,
+) -> Vec<Node> {
+    use std::f64::consts::PI;
+    let direction = if rng.random::<bool>() { 1.0 } else { -1.0 };
+    let frequency: f64 = rng.random_range(1.2..2.0);
+
+    let mut nodes = vec![Node {
+        pos: root,
+        parent: None,
+    }];
+    for i in 1..=segments {
+        let t = i as f64 / segments as f64;
+        let base_x = root.x + (top.x - root.x) * t;
+        let base_y = root.y + (top.y - root.y) * t;
+        let envelope = (t * PI).sin();
+        let curve = (t * PI * frequency).sin();
+        let offset = curve * envelope * curve_amount * direction;
+        nodes.push(Node {
+            pos: Vec2::new(base_x + offset, base_y),
             parent: Some(i - 1),
         });
     }
@@ -376,6 +421,52 @@ mod tests {
             avg_y_yes > avg_y_no,
             "with gravity, avg y should be larger (path sags): no={avg_y_no} yes={avg_y_yes}"
         );
+    }
+
+    #[test]
+    fn curved_trunk_endpoints_match_root_and_top() {
+        let mut rng = sca_rng(42);
+        let root = Vec2::new(50.0, 40.0);
+        let top = Vec2::new(50.0, 10.0);
+        let trunk = curved_trunk(root, top, 5, 3.0, &mut rng);
+        assert_eq!(trunk.len(), 6);
+        // Root unchanged
+        assert!((trunk[0].pos.x - root.x).abs() < 1e-9);
+        assert!((trunk[0].pos.y - root.y).abs() < 1e-9);
+        // Top: the envelope sin(π·1) = 0, so x stays on the line
+        assert!((trunk[5].pos.x - top.x).abs() < 1e-9);
+        assert!((trunk[5].pos.y - top.y).abs() < 1e-9);
+    }
+
+    #[test]
+    fn curved_trunk_has_horizontal_offset_in_middle() {
+        let mut rng = sca_rng(42);
+        let root = Vec2::new(50.0, 40.0);
+        let top = Vec2::new(50.0, 10.0);
+        let trunk = curved_trunk(root, top, 8, 4.0, &mut rng);
+        // At least one mid-segment should be off the straight line
+        let mid_offset = trunk[1..trunk.len() - 1]
+            .iter()
+            .map(|n| (n.pos.x - 50.0).abs())
+            .fold(0.0_f64, f64::max);
+        assert!(
+            mid_offset > 0.5,
+            "curved trunk should bend (max offset {mid_offset})"
+        );
+    }
+
+    #[test]
+    fn curved_trunk_with_zero_curve_is_straight() {
+        let mut rng = sca_rng(42);
+        let root = Vec2::new(50.0, 40.0);
+        let top = Vec2::new(50.0, 10.0);
+        let trunk = curved_trunk(root, top, 5, 0.0, &mut rng);
+        for n in &trunk {
+            assert!(
+                (n.pos.x - 50.0).abs() < 1e-9,
+                "all trunk nodes should be at x=50"
+            );
+        }
     }
 
     #[test]
