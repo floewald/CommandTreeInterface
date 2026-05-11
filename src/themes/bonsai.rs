@@ -139,82 +139,80 @@ impl StyleConfig {
         match style {
             Style::Upright => StyleConfig {
                 sca: ScaParams {
-                    influence_radius: 9.0,
-                    kill_distance: 2.0,
-                    growth_step: 1.4,
+                    influence_radius: 10.0,
+                    kill_distance: 2.5,
+                    growth_step: 1.6,
                     gravity: 0.05,
-                    max_iterations: 250,
+                    max_iterations: 200,
                 },
-                attractor_clouds: vec![(cx, canopy_cy, w as f64 * 0.22, h as f64 * 0.30, 110)],
-                trunk_top_y: h as f64 * 0.55, // trunk to ~45% from bottom
-                trunk_segments: 5,
-                trunk_width_scale: 0.9,
-                leaves_per_tip: 4,
+                attractor_clouds: vec![(cx, canopy_cy, w as f64 * 0.20, h as f64 * 0.28, 60)],
+                trunk_top_y: h as f64 * 0.65,
+                trunk_segments: 4,
+                trunk_width_scale: 0.5,
+                leaves_per_tip: 5,
                 leaf_walk_steps: 5,
                 leaf_gravity: 0.15,
             },
             Style::Wide => StyleConfig {
                 sca: ScaParams {
-                    influence_radius: 9.0,
-                    kill_distance: 2.0,
-                    growth_step: 1.5,
+                    influence_radius: 10.0,
+                    kill_distance: 2.5,
+                    growth_step: 1.6,
                     gravity: 0.10,
-                    max_iterations: 300,
+                    max_iterations: 200,
                 },
-                attractor_clouds: vec![(cx, canopy_cy, w as f64 * 0.35, h as f64 * 0.22, 160)],
-                trunk_top_y: h as f64 * 0.60, // shorter trunk, wider canopy
-                trunk_segments: 4,
-                trunk_width_scale: 1.0,
-                leaves_per_tip: 4,
+                attractor_clouds: vec![(cx, canopy_cy, w as f64 * 0.32, h as f64 * 0.20, 80)],
+                trunk_top_y: h as f64 * 0.70,
+                trunk_segments: 3,
+                trunk_width_scale: 0.55,
+                leaves_per_tip: 5,
                 leaf_walk_steps: 6,
                 leaf_gravity: 0.18,
             },
             Style::Cascade => StyleConfig {
                 sca: ScaParams {
-                    influence_radius: 9.0,
-                    kill_distance: 2.0,
-                    growth_step: 1.5,
+                    influence_radius: 10.0,
+                    kill_distance: 2.5,
+                    growth_step: 1.6,
                     gravity: 0.20,
-                    max_iterations: 300,
+                    max_iterations: 200,
                 },
                 attractor_clouds: vec![
-                    // main canopy at top
-                    (cx, canopy_cy, w as f64 * 0.25, h as f64 * 0.22, 90),
-                    // cascade cluster reaching down past the pot
+                    (cx, canopy_cy, w as f64 * 0.22, h as f64 * 0.20, 50),
                     (
                         cx + w as f64 * 0.22,
                         pot_top - h as f64 * 0.15,
-                        w as f64 * 0.15,
-                        h as f64 * 0.20,
-                        50,
+                        w as f64 * 0.13,
+                        h as f64 * 0.18,
+                        30,
                     ),
                 ],
-                trunk_top_y: h as f64 * 0.60,
-                trunk_segments: 4,
-                trunk_width_scale: 0.95,
-                leaves_per_tip: 5,
+                trunk_top_y: h as f64 * 0.70,
+                trunk_segments: 3,
+                trunk_width_scale: 0.55,
+                leaves_per_tip: 6,
                 leaf_walk_steps: 6,
                 leaf_gravity: 0.25,
             },
             Style::Windswept => StyleConfig {
                 sca: ScaParams {
-                    influence_radius: 9.0,
-                    kill_distance: 2.0,
-                    growth_step: 1.4,
+                    influence_radius: 10.0,
+                    kill_distance: 2.5,
+                    growth_step: 1.6,
                     gravity: 0.08,
-                    max_iterations: 250,
+                    max_iterations: 200,
                 },
                 attractor_clouds: vec![(
                     cx + w as f64 * 0.18,
                     canopy_cy,
-                    w as f64 * 0.28,
-                    h as f64 * 0.22,
-                    130,
+                    w as f64 * 0.25,
+                    h as f64 * 0.20,
+                    70,
                 )],
-                trunk_top_y: h as f64 * 0.55,
-                trunk_segments: 5,
-                trunk_width_scale: 0.9,
-                leaves_per_tip: 4,
+                trunk_top_y: h as f64 * 0.65,
+                trunk_segments: 4,
+                trunk_width_scale: 0.5,
+                leaves_per_tip: 5,
                 leaf_walk_steps: 5,
                 leaf_gravity: 0.15,
             },
@@ -273,10 +271,13 @@ fn render_tree(
 }
 
 /// Branch thickness in cells, derived from subtree size.
-/// log2(size+1) gives natural taper: trunk ~6, mid ~3, tips ~1.
+/// Aggressive falloff: only the very root gets thick, tips stay 1 char.
 fn thickness_for(subtree_size: usize, scale: f64) -> usize {
-    let raw = ((subtree_size + 1) as f64).log2() * scale;
-    raw.round().clamp(1.0, 6.0) as usize
+    if subtree_size < 4 {
+        return 1;
+    }
+    let raw = (subtree_size as f64).log2() * scale;
+    raw.round().clamp(1.0, 4.0) as usize
 }
 
 // ---------------------------------------------------------------------------
@@ -349,14 +350,22 @@ fn draw_thick_line(
 }
 
 fn direction_char(step: Vec2) -> char {
+    // 8-sector picker: `|` only for near-vertical, `-` only for near-horizontal,
+    // diagonals get `/` or `\`.  Threshold is 22.5° (1/8 of a circle).
     let ax = step.x.abs();
     let ay = step.y.abs();
-    if ax * 0.5 < ay {
-        // mostly vertical
-        '|'
-    } else if ay * 0.5 < ax {
-        // mostly horizontal
-        '-'
+    let ratio = if ax > ay {
+        ay / ax.max(1e-9)
+    } else {
+        ax / ay.max(1e-9)
+    };
+    // ratio ~= tan(angle from major axis); 0.41 ≈ tan(22.5°)
+    if ratio < 0.41 {
+        if ax > ay {
+            '-'
+        } else {
+            '|'
+        }
     } else if step.x.signum() == step.y.signum() {
         '\\'
     } else {
