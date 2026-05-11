@@ -3,6 +3,7 @@ mod cli;
 mod color;
 mod lsystem;
 mod moon;
+mod sca;
 mod theme;
 mod themes;
 mod tree;

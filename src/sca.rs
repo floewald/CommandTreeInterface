@@ -1,0 +1,387 @@
+//! Space Colonization Algorithm (Runions et al., 2007) for 2D tree growth.
+//!
+//! Given a cloud of attractor points and a root position, branches grow
+//! iteratively toward the nearest attractors. Each iteration:
+//!   1. Each attractor finds the closest tree node within `influence_radius`
+//!      and casts a "vote" toward it.
+//!   2. Each voted-on node grows one new child node in the average vote
+//!      direction (plus an optional gravity bias).
+//!   3. Attractors closer than `kill_distance` to any node are removed.
+//!
+//! The result is a tree graph (Vec<Node> with parent indices) that mirrors
+//! the shape of the attractor cloud.
+
+use rand::rngs::StdRng;
+use rand::{RngExt, SeedableRng};
+
+#[derive(Clone, Copy, Debug)]
+pub struct Vec2 {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Vec2 {
+    pub fn new(x: f64, y: f64) -> Self {
+        Self { x, y }
+    }
+
+    pub fn add(self, o: Vec2) -> Vec2 {
+        Vec2::new(self.x + o.x, self.y + o.y)
+    }
+
+    pub fn sub(self, o: Vec2) -> Vec2 {
+        Vec2::new(self.x - o.x, self.y - o.y)
+    }
+
+    pub fn scale(self, s: f64) -> Vec2 {
+        Vec2::new(self.x * s, self.y * s)
+    }
+
+    pub fn length(self) -> f64 {
+        (self.x * self.x + self.y * self.y).sqrt()
+    }
+
+    pub fn normalize(self) -> Vec2 {
+        let l = self.length();
+        if l < 1e-9 {
+            Vec2::new(0.0, 0.0)
+        } else {
+            Vec2::new(self.x / l, self.y / l)
+        }
+    }
+
+    pub fn distance_to(self, o: Vec2) -> f64 {
+        self.sub(o).length()
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Node {
+    pub pos: Vec2,
+    pub parent: Option<usize>,
+}
+
+pub struct ScaParams {
+    /// Max distance an attractor reaches to "vote" for a node.
+    pub influence_radius: f64,
+    /// Distance below which an attractor is consumed.
+    pub kill_distance: f64,
+    /// How far each new child node moves per iteration.
+    pub growth_step: f64,
+    /// Per-iteration downward bias added to growth direction.
+    pub gravity: f64,
+    /// Hard cap on iterations as a safety net.
+    pub max_iterations: usize,
+}
+
+/// Run the SCA growth loop starting from a pre-existing set of nodes.
+/// Use this when you want to seed the tree with a trunk before SCA takes over.
+pub fn grow_from(initial: Vec<Node>, mut attractors: Vec<Vec2>, p: &ScaParams) -> Vec<Node> {
+    let mut nodes: Vec<Node> = initial;
+
+    for _ in 0..p.max_iterations {
+        if attractors.is_empty() {
+            break;
+        }
+
+        // For each attractor, find the closest node within influence_radius.
+        // Accumulate a normalised vote vector per node.
+        let mut votes: Vec<(Vec2, usize)> = vec![(Vec2::new(0.0, 0.0), 0); nodes.len()];
+
+        for &att in &attractors {
+            let mut best: Option<(usize, f64)> = None;
+            for (i, n) in nodes.iter().enumerate() {
+                let d = att.distance_to(n.pos);
+                if d <= p.influence_radius && best.map(|(_, bd)| d < bd).unwrap_or(true) {
+                    best = Some((i, d));
+                }
+            }
+            if let Some((i, _)) = best {
+                let dir = att.sub(nodes[i].pos).normalize();
+                votes[i].0 = votes[i].0.add(dir);
+                votes[i].1 += 1;
+            }
+        }
+
+        // Grow new nodes. Bail if no growth happens this iteration.
+        let mut grew = false;
+        let snapshot_len = nodes.len();
+        for i in 0..snapshot_len {
+            if votes[i].1 == 0 {
+                continue;
+            }
+            let mut dir = votes[i].0.normalize();
+            // Gravity pulls growth direction downward (positive y = down).
+            dir = dir.add(Vec2::new(0.0, p.gravity)).normalize();
+            let new_pos = nodes[i].pos.add(dir.scale(p.growth_step));
+            nodes.push(Node {
+                pos: new_pos,
+                parent: Some(i),
+            });
+            grew = true;
+        }
+
+        // Remove attractors close to any node.
+        attractors.retain(|att| {
+            !nodes
+                .iter()
+                .any(|n| att.distance_to(n.pos) <= p.kill_distance)
+        });
+
+        if !grew {
+            break;
+        }
+    }
+
+    nodes
+}
+
+/// Convenience: grow from a single root node. Equivalent to grow_from with
+/// one root node. Useful when no pre-trunk is needed.
+#[cfg(test)]
+pub fn grow(root: Vec2, attractors: Vec<Vec2>, p: &ScaParams) -> Vec<Node> {
+    grow_from(
+        vec![Node {
+            pos: root,
+            parent: None,
+        }],
+        attractors,
+        p,
+    )
+}
+
+/// Build a straight trunk from `root` upward in `n` segments, returning the
+/// nodes (root is index 0, last node is index n).
+pub fn straight_trunk(root: Vec2, top: Vec2, segments: usize) -> Vec<Node> {
+    let mut nodes = vec![Node {
+        pos: root,
+        parent: None,
+    }];
+    let dx = (top.x - root.x) / segments as f64;
+    let dy = (top.y - root.y) / segments as f64;
+    for i in 1..=segments {
+        nodes.push(Node {
+            pos: Vec2::new(root.x + dx * i as f64, root.y + dy * i as f64),
+            parent: Some(i - 1),
+        });
+    }
+    nodes
+}
+
+/// Subtree size (descendants + 1) for each node. Used to compute branch
+/// thickness — more descendants = thicker branch.
+pub fn subtree_sizes(nodes: &[Node]) -> Vec<usize> {
+    let mut sizes = vec![1usize; nodes.len()];
+    // Process in reverse so children are counted before parents.
+    for i in (0..nodes.len()).rev() {
+        if let Some(p) = nodes[i].parent {
+            sizes[p] += sizes[i];
+        }
+    }
+    sizes
+}
+
+/// Indices of leaf nodes (no children).
+pub fn leaf_indices(nodes: &[Node]) -> Vec<usize> {
+    let mut has_child = vec![false; nodes.len()];
+    for n in nodes {
+        if let Some(p) = n.parent {
+            has_child[p] = true;
+        }
+    }
+    has_child
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &c)| if !c { Some(i) } else { None })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Attractor cloud helpers
+// ---------------------------------------------------------------------------
+
+/// Uniformly sample `n` points inside an axis-aligned ellipse centred at
+/// `(cx, cy)` with semi-axes `(rx, ry)`. Rejection sampling.
+pub fn ellipse_cloud(cx: f64, cy: f64, rx: f64, ry: f64, n: usize, rng: &mut StdRng) -> Vec<Vec2> {
+    let mut out = Vec::with_capacity(n);
+    let mut tries = 0;
+    while out.len() < n && tries < n * 8 {
+        tries += 1;
+        let x = rng.random_range(-rx..=rx);
+        let y = rng.random_range(-ry..=ry);
+        if (x / rx).powi(2) + (y / ry).powi(2) <= 1.0 {
+            out.push(Vec2::new(cx + x, cy + y));
+        }
+    }
+    out
+}
+
+/// Convenience: build an SCA RNG from a seed.
+pub fn sca_rng(seed: u64) -> StdRng {
+    StdRng::seed_from_u64(seed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p() -> ScaParams {
+        ScaParams {
+            influence_radius: 8.0,
+            kill_distance: 2.0,
+            growth_step: 1.5,
+            gravity: 0.0,
+            max_iterations: 200,
+        }
+    }
+
+    #[test]
+    fn root_is_first_node() {
+        let nodes = grow(Vec2::new(0.0, 0.0), vec![Vec2::new(0.0, -5.0)], &p());
+        assert_eq!(nodes[0].pos.x, 0.0);
+        assert_eq!(nodes[0].pos.y, 0.0);
+        assert!(nodes[0].parent.is_none());
+    }
+
+    #[test]
+    fn growth_consumes_attractors() {
+        // One attractor close to root: tree should grow toward it and consume it
+        let root = Vec2::new(0.0, 0.0);
+        let attractors = vec![Vec2::new(0.0, -5.0)];
+        let nodes = grow(root, attractors, &p());
+        assert!(nodes.len() > 1, "tree must grow at least one branch");
+    }
+
+    #[test]
+    fn no_attractors_means_no_growth() {
+        let nodes = grow(Vec2::new(0.0, 0.0), vec![], &p());
+        assert_eq!(nodes.len(), 1);
+    }
+
+    #[test]
+    fn deterministic_for_same_inputs() {
+        // No RNG involved in grow() itself, so identical inputs == identical output.
+        let root = Vec2::new(0.0, 0.0);
+        let atts = vec![
+            Vec2::new(2.0, -5.0),
+            Vec2::new(-2.0, -5.0),
+            Vec2::new(0.0, -10.0),
+        ];
+        let a = grow(root, atts.clone(), &p());
+        let b = grow(root, atts, &p());
+        assert_eq!(a.len(), b.len());
+    }
+
+    #[test]
+    fn overwhelming_gravity_prevents_upward_growth() {
+        // With gravity larger than the attractor pull, growth cannot escape
+        // upward — every new node should be at or below the root.
+        let root = Vec2::new(0.0, 0.0);
+        let atts = vec![Vec2::new(2.0, -5.0)];
+        let mut params = p();
+        params.gravity = 5.0; // overwhelming
+        let nodes = grow(root, atts, &params);
+        let any_above_root = nodes.iter().any(|n| n.pos.y < -0.5);
+        assert!(
+            !any_above_root,
+            "huge gravity should prevent meaningful upward growth"
+        );
+    }
+
+    #[test]
+    fn gravity_changes_tree_shape() {
+        // With and without gravity should produce structurally different trees.
+        let root = Vec2::new(0.0, 0.0);
+        let atts = vec![
+            Vec2::new(5.0, -5.0),
+            Vec2::new(6.0, -3.0),
+            Vec2::new(7.0, -4.0),
+        ];
+
+        let mut p_no = p();
+        p_no.gravity = 0.0;
+        let nodes_no = grow(root, atts.clone(), &p_no);
+
+        let mut p_yes = p();
+        p_yes.gravity = 0.5;
+        let nodes_yes = grow(root, atts, &p_yes);
+
+        let avg_y_no: f64 = nodes_no.iter().map(|n| n.pos.y).sum::<f64>() / nodes_no.len() as f64;
+        let avg_y_yes: f64 =
+            nodes_yes.iter().map(|n| n.pos.y).sum::<f64>() / nodes_yes.len() as f64;
+
+        // With gravity, average y should be HIGHER (less negative, more
+        // toward the bottom) because the path sags downward.
+        assert!(
+            avg_y_yes > avg_y_no,
+            "with gravity, avg y should be larger (path sags): no={avg_y_no} yes={avg_y_yes}"
+        );
+    }
+
+    #[test]
+    fn straight_trunk_creates_linked_chain() {
+        let trunk = straight_trunk(Vec2::new(0.0, 10.0), Vec2::new(0.0, 0.0), 5);
+        assert_eq!(trunk.len(), 6); // root + 5 segments
+        assert!(trunk[0].parent.is_none());
+        for i in 1..trunk.len() {
+            assert_eq!(trunk[i].parent, Some(i - 1));
+        }
+    }
+
+    #[test]
+    fn subtree_sizes_correct_for_simple_tree() {
+        let nodes = vec![
+            Node {
+                pos: Vec2::new(0.0, 0.0),
+                parent: None,
+            },
+            Node {
+                pos: Vec2::new(1.0, 0.0),
+                parent: Some(0),
+            },
+            Node {
+                pos: Vec2::new(2.0, 0.0),
+                parent: Some(1),
+            },
+            Node {
+                pos: Vec2::new(0.0, 1.0),
+                parent: Some(0),
+            },
+        ];
+        let sizes = subtree_sizes(&nodes);
+        assert_eq!(sizes[0], 4); // root has all
+        assert_eq!(sizes[1], 2); // node 1 has self + node 2
+        assert_eq!(sizes[2], 1); // leaf
+        assert_eq!(sizes[3], 1); // leaf
+    }
+
+    #[test]
+    fn leaf_indices_finds_terminal_nodes() {
+        let nodes = vec![
+            Node {
+                pos: Vec2::new(0.0, 0.0),
+                parent: None,
+            },
+            Node {
+                pos: Vec2::new(1.0, 0.0),
+                parent: Some(0),
+            },
+            Node {
+                pos: Vec2::new(0.0, 1.0),
+                parent: Some(0),
+            },
+        ];
+        let leaves = leaf_indices(&nodes);
+        assert_eq!(leaves, vec![1, 2]);
+    }
+
+    #[test]
+    fn ellipse_cloud_samples_within_ellipse() {
+        let mut rng = sca_rng(42);
+        let pts = ellipse_cloud(0.0, 0.0, 10.0, 5.0, 50, &mut rng);
+        for p in &pts {
+            let inside = (p.x / 10.0).powi(2) + (p.y / 5.0).powi(2);
+            assert!(inside <= 1.0, "point ({}, {}) outside ellipse", p.x, p.y);
+        }
+    }
+}

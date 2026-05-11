@@ -160,27 +160,6 @@ pub fn bonsai_lsystem() -> crate::lsystem::LSystem {
     sys
 }
 
-/// Build the bonsai-theme L-system — includes drooping-arm rules (++ / --)
-/// that produce branches past horizontal (downward), giving the characteristic
-/// wide-spreading droop seen in real bonsai.
-pub fn bonsai_theme_lsystem() -> crate::lsystem::LSystem {
-    let mut sys = crate::lsystem::LSystem::new("X");
-    // Symmetric wide branching
-    sys.add_rule('X', "F[+X][-X]FX", 0.28);
-    // Right-biased
-    sys.add_rule('X', "F[+X]FX", 0.16);
-    // Left-biased
-    sys.add_rule('X', "F[-X]FX", 0.16);
-    // Double-rotation right: branch starts at 2× angle → reaches horizontal
-    // and its children go past horizontal (downward droop)
-    sys.add_rule('X', "F[++X][-X]FX", 0.16);
-    // Double-rotation left
-    sys.add_rule('X', "F[+X][--X]FX", 0.16);
-    // Wide symmetric with both droops
-    sys.add_rule('X', "F[++X][--X]FX", 0.08);
-    sys
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,15 +263,6 @@ mod tests {
     #[test]
     fn bonsai_lsystem_axiom_is_x() {
         assert_eq!(bonsai_lsystem().axiom, "X");
-    }
-
-    #[test]
-    fn bonsai_theme_lsystem_has_droop_rules() {
-        let sys = bonsai_theme_lsystem();
-        // Should have rules including ++ and -- for drooping branches
-        let rules = sys.rules_for('X');
-        let has_droop = rules.iter().any(|r| r.contains("++") || r.contains("--"));
-        assert!(has_droop, "bonsai theme lsystem should have drooping rules");
     }
 
     #[test]
