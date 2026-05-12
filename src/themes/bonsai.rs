@@ -179,8 +179,8 @@ impl StyleConfig {
                 trunk_segments: 5,
                 trunk_curve: 2.0,
                 trunk_width_scale: 0.5,
-                leaves_per_tip: 12,
-                leaf_radius: 2.5,
+                leaves_per_tip: 18,
+                leaf_radius: 3.2,
                 leaf_droop: 0.6,
             },
             Style::Wide => StyleConfig {
@@ -206,8 +206,8 @@ impl StyleConfig {
                 trunk_segments: 4,
                 trunk_curve: 1.2,
                 trunk_width_scale: 0.55,
-                leaves_per_tip: 14,
-                leaf_radius: 3.0,
+                leaves_per_tip: 20,
+                leaf_radius: 3.5,
                 leaf_droop: 0.7,
             },
             Style::Cascade => StyleConfig {
@@ -241,8 +241,8 @@ impl StyleConfig {
                 trunk_segments: 4,
                 trunk_curve: 2.5, // dramatic curve into the cascade
                 trunk_width_scale: 0.55,
-                leaves_per_tip: 14,
-                leaf_radius: 2.8,
+                leaves_per_tip: 20,
+                leaf_radius: 3.3,
                 leaf_droop: 1.0, // heavier hang for cascade aesthetic
             },
             Style::Windswept => StyleConfig {
@@ -274,8 +274,8 @@ impl StyleConfig {
                 trunk_segments: 5,
                 trunk_curve: 2.5,
                 trunk_width_scale: 0.5,
-                leaves_per_tip: 12,
-                leaf_radius: 2.5,
+                leaves_per_tip: 18,
+                leaf_radius: 3.2,
                 leaf_droop: 0.6,
             },
         }
@@ -393,19 +393,27 @@ fn prune_disconnected_leaves(scene: &mut Scene) {
 
 /// Scatter ~15-25 fallen-leaf cells along the lower portion of the scene
 /// (rows 75–95% of height). Skips trunk cells. Deterministic per seed.
+/// Drop autumn leaves on the ground. Leaves pile densely on the bottom row
+/// (just above the pot) with a few drifting up to about 2 rows above. The
+/// distribution is quadratically weighted toward the bottom so most cells
+/// are on the floor and only a sparse trail floats slightly above.
 fn scatter_fallen_leaves(scene: &mut Scene, mode: &Mode, seed: u64) {
+    if scene.height < 2 || scene.width == 0 {
+        return;
+    }
     let palette = palette_for_mode(mode);
     let mut rng = sca_rng(seed ^ 0xFA11);
 
-    let row_lo = (scene.height as f64 * 0.75) as usize;
-    let row_hi = (scene.height as f64 * 0.95) as usize;
-    if row_hi <= row_lo || scene.width == 0 {
-        return;
-    }
+    let bottom = scene.height - 1;
+    // Cover roughly 60-80 % of the bottom row with leaves, plus a few above.
+    let count: usize = rng.random_range((scene.width * 6 / 10)..=(scene.width * 8 / 10));
 
-    let count: usize = rng.random_range(15..=25);
     for _ in 0..count {
-        let row = rng.random_range(row_lo..row_hi);
+        // Quadratic bias toward the bottom row: u² stays near 0 most of the
+        // time → row stays near `bottom`. Occasional leaf drifts up by 1-2 rows.
+        let u: f64 = rng.random::<f64>();
+        let lift = (u * u * 2.5) as usize; // 0..=2
+        let row = bottom.saturating_sub(lift);
         let col = rng.random_range(0..scene.width);
 
         // Don't bury the trunk under fallen leaves.

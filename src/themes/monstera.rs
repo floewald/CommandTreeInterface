@@ -38,7 +38,8 @@ impl Theme for MonsteraTheme {
     ) -> Scene {
         let palette = palette_for_mode(mode);
 
-        let num_leaves = (growth_step + 2).min(6);
+        // Cap at 5 (was 6) so leaves on the same side don't stack and overlap.
+        let num_leaves = (growth_step + 2).min(5);
         let stalk_x = width / 2;
         let stalk_bottom = height.saturating_sub(1);
         let stalk_top = height / 7;
@@ -50,6 +51,27 @@ impl Theme for MonsteraTheme {
             return scene;
         }
 
+        // --- Curved stem geometry -------------------------------------------
+        // The stem follows a sine wave so it doesn't read as a straight pipe
+        // beside the leaves (which are filled with horizontal-ish chars).
+        // Endpoints stay on-axis (envelope sin(t·π)) so the stem touches the
+        // pot and reaches the canopy floor cleanly.
+        let stem_freq = 1.4 + ((seed % 5) as f64) * 0.18; // 1.40..=2.12
+        let stem_curve = 2.5_f64;
+        let stem_dir: f64 = if (seed >> 7) & 1 == 0 { 1.0 } else { -1.0 };
+        let stem_col_at = |row: usize| -> f64 {
+            if row <= stalk_top {
+                return stalk_x as f64;
+            }
+            if row >= stalk_bottom {
+                return stalk_x as f64;
+            }
+            let t = (row - stalk_top) as f64 / stalk_height as f64;
+            let envelope = (t * PI).sin();
+            let curve = (t * PI * stem_freq).sin();
+            stalk_x as f64 + curve * envelope * stem_curve * stem_dir
+        };
+
         let leaf_spacing = stalk_height / (num_leaves + 1);
 
         // Draw leaves BEFORE the stalk so the stalk is always visible through them.
@@ -59,27 +81,29 @@ impl Theme for MonsteraTheme {
 
             // Bottom leaves largest; scale down toward the top.
             let t = i as f64 / (num_leaves as f64 - 1.0).max(1.0);
-            // ry = half-height in chars; accounts for terminal char aspect (2:1 h:w).
-            // rx/ry ≈ 1.7 produces a leaf that appears slightly taller than wide.
-            // Fixed to height (not leaf_spacing) so more leaves = more total cells.
             let ry_max = ((height as f64 * 0.18) as usize).max(3);
             let ry = ((ry_max as f64 * (1.0 - t * 0.38)).round() as usize).max(3);
             let rx = ((ry as f64 * 1.7).round() as usize).max(5);
 
-            // Centre the leaf beside the stalk; leaf base (bottom of ellipse) sits at node_row.
-            let cx_offset = rx / 2 + 2;
+            // Per-leaf horizontal jitter (0..3) so same-side leaves sit at
+            // different distances from the stalk → less columnar stacking.
+            let jitter = ((seed.wrapping_add(i as u64) >> 3) % 4) as usize;
+            // Larger base offset (was rx/2 + 2 → now rx/2 + 4 + jitter) so
+            // adjacent leaves overlap less.
+            let cx_offset = rx / 2 + 4 + jitter;
+
+            // Stalk follows a curve, so the petiole anchors at the curved
+            // stem column (not the straight stalk_x).
+            let stem_col_here = stem_col_at(node_row).round() as usize;
             let leaf_cx = if goes_right {
-                (stalk_x + cx_offset).min(width.saturating_sub(rx + 1))
+                (stem_col_here + cx_offset).min(width.saturating_sub(rx + 1))
             } else {
-                stalk_x.saturating_sub(cx_offset).max(rx + 1)
+                stem_col_here.saturating_sub(cx_offset).max(rx + 1)
             };
-            // cy = centre of ellipse; leaf base = cy + ry = node_row.
             let leaf_cy = node_row.saturating_sub(ry);
 
-            // Short petiole from stalk to leaf base.
-            draw_petiole(&mut scene, stalk_x, node_row, leaf_cx, &palette);
+            draw_petiole(&mut scene, stem_col_here, node_row, leaf_cx, &palette);
 
-            // Number of visible lobes alternates between leaves.
             let n_lobes = 2 + (i + seed as usize) % 2;
             draw_frontal_leaf(
                 &mut scene,
@@ -97,14 +121,30 @@ impl Theme for MonsteraTheme {
             );
         }
 
-        // Stalk drawn last so it shows through leaf blades.
+        // --- Curved stem drawn last so it shows through leaf blades.
+        // Char picked from local slope: nearly-vertical → '|', otherwise
+        // '/' or '\' so the stem's curve is visually obvious.
         let stalk_fg = palette.trunk_color(0);
         for row in stalk_top..=stalk_bottom {
+            let col_f = stem_col_at(row);
+            let col = col_f.round() as usize;
+            if col >= scene.width {
+                continue;
+            }
+            let prev_col_f = stem_col_at(row.saturating_sub(1));
+            let slope = col_f - prev_col_f;
+            let ch = if slope.abs() < 0.35 {
+                '|'
+            } else if slope > 0.0 {
+                '\\'
+            } else {
+                '/'
+            };
             scene.set(
                 row,
-                stalk_x,
+                col,
                 SceneCell {
-                    ch: '|',
+                    ch,
                     fg: stalk_fg,
                     layer: Layer::Trunk,
                     variant_idx: 0,
@@ -112,9 +152,7 @@ impl Theme for MonsteraTheme {
             );
         }
 
-        // Aerial roots: 2-3 thin diagonal lines dropping from the stalk.
-        // Deterministic from seed; emerge from ~25 %–70 % of the stalk
-        // height (measured from the top), so they hang from the mid-trunk.
+        // Aerial roots: 2-3 thin diagonal lines dropping from the curved stem.
         let n_roots = 2 + (seed as usize % 2); // 2 or 3
         for r in 0..n_roots {
             let h = (seed as usize)
@@ -124,7 +162,16 @@ impl Theme for MonsteraTheme {
             let start_row = stalk_top + (stalk_height * frac_num) / 100;
             let length = 6 + (h / 7) % 5; // 6..=10
             let direction: i32 = if (h / 13) % 2 == 0 { 1 } else { -1 };
-            draw_aerial_root(&mut scene, start_row, stalk_x, length, direction, &palette);
+            // Anchor root to the curved stem at its emergence row.
+            let stem_col_here = stem_col_at(start_row).round() as usize;
+            draw_aerial_root(
+                &mut scene,
+                start_row,
+                stem_col_here,
+                length,
+                direction,
+                &palette,
+            );
         }
 
         scene
@@ -291,8 +338,10 @@ fn draw_frontal_leaf(scene: &mut Scene, p: &LeafParams<'_>, palette: &Palette) {
     let rx_f = rx as f64;
     let ry_f = ry as f64;
 
-    // Per-leaf tilt: deterministic ±15° from leaf_idx + seed.
-    let angle_deg = (((leaf_idx as i64) + (seed as i64)).rem_euclid(31) - 15) as f64;
+    // Per-leaf tilt: deterministic ±25° from leaf_idx + seed.
+    // Wider range than before so the leaves are more visually distinct
+    // and don't all read as parallel.
+    let angle_deg = (((leaf_idx as i64) + (seed as i64)).rem_euclid(51) - 25) as f64;
     let angle = angle_deg * PI / 180.0;
     let cos_a = angle.cos();
     let sin_a = angle.sin();
