@@ -176,11 +176,14 @@ pub fn straight_trunk(root: Vec2, top: Vec2, segments: usize) -> Vec<Node> {
 ///
 /// Math:
 ///   For each segment i at fraction t = i/segments along the trunk:
-///     base    = lerp(root, top, t)               (point on the straight line)
-///     envelope= sin(t · π)                       (0 at endpoints, 1 at midpoint)
-///     curve   = sin(t · π · frequency)           (the bend pattern)
-///     offset  = curve · envelope · curve_amount · direction
-///   With frequency ≈ 2.0 the result is an S-curve (one bend each way).
+///     base      = lerp(root, top, t)               (point on the straight line)
+///     envelope  = sin(t · π)                       (0 at endpoints, 1 at midpoint)
+///     primary   = sin(t · π · freq1) · direction
+///     secondary = sin(t · π · freq2) · direction2 · 0.35   (higher-octave wobble)
+///     offset    = (primary + secondary) · envelope · curve_amount
+///   With freq1 ≈ 2.0 the primary term is the classic S-curve. The secondary
+///   term (freq2 in 2.5..4.5, independently signed, 35% amplitude) adds
+///   higher-frequency wobble so the trunk doesn't look like a textbook sine.
 ///   The envelope guarantees the trunk endpoints stay on the straight line,
 ///   so the root touches the pot and the top reaches the canopy as planned.
 pub fn curved_trunk(
@@ -192,7 +195,9 @@ pub fn curved_trunk(
 ) -> Vec<Node> {
     use std::f64::consts::PI;
     let direction = if rng.random::<bool>() { 1.0 } else { -1.0 };
-    let frequency: f64 = rng.random_range(1.2..2.0);
+    let direction2 = if rng.random::<bool>() { 1.0 } else { -1.0 };
+    let freq1: f64 = rng.random_range(1.2..2.0);
+    let freq2: f64 = rng.random_range(2.5..4.5);
 
     let mut nodes = vec![Node {
         pos: root,
@@ -203,8 +208,9 @@ pub fn curved_trunk(
         let base_x = root.x + (top.x - root.x) * t;
         let base_y = root.y + (top.y - root.y) * t;
         let envelope = (t * PI).sin();
-        let curve = (t * PI * frequency).sin();
-        let offset = curve * envelope * curve_amount * direction;
+        let primary = (t * PI * freq1).sin() * direction;
+        let secondary = (t * PI * freq2).sin() * direction2 * 0.35;
+        let offset = (primary + secondary) * envelope * curve_amount;
         nodes.push(Node {
             pos: Vec2::new(base_x + offset, base_y),
             parent: Some(i - 1),

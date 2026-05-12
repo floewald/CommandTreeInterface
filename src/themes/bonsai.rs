@@ -111,7 +111,14 @@ impl BonsaiTheme {
         let revealed = &nodes[..reveal_count.min(nodes.len())];
 
         // 4. Render: thick branches + particle leaves
-        render_tree(revealed, &nodes, &cfg, mode, seed, width, height)
+        let mut scene = render_tree(revealed, &nodes, &cfg, mode, seed, width, height);
+
+        // 5. Autumn-only: scatter fallen leaves on the ground.
+        if matches!(mode, Mode::Autumn) {
+            scatter_fallen_leaves(&mut scene, mode, seed);
+        }
+
+        scene
     }
 }
 
@@ -329,7 +336,100 @@ fn render_tree(
         spawn_leaf_cluster(&mut scene, pos, cfg, &palette, &mut leaf_rng);
     }
 
+    // Post-pass: remove "floating debris" leaves whose 3×3 neighbourhood
+    // contains no other tree cell. A single sweep is enough — we only delete
+    // leaves that were already isolated; we don't cascade.
+    prune_disconnected_leaves(&mut scene);
+
     scene
+}
+
+/// Remove every Layer::Leaf cell whose 8-neighbour ring contains zero cells
+/// of ANY layer. Operates on a snapshot of which positions were occupied
+/// before the sweep, so deletions don't influence each other.
+fn prune_disconnected_leaves(scene: &mut Scene) {
+    // Snapshot of "is occupied" before any removal — so two adjacent isolated
+    // leaves don't accidentally keep each other alive (they wouldn't here,
+    // since we only check non-self neighbours, but explicit snapshot makes
+    // the single-pass semantics obvious and order-independent).
+    let h = scene.height;
+    let w = scene.width;
+    let occupied: Vec<Vec<bool>> = (0..h)
+        .map(|r| (0..w).map(|c| scene.cells[r][c].is_some()).collect())
+        .collect();
+
+    for r in 0..h {
+        for c in 0..w {
+            let is_leaf = scene.cells[r][c]
+                .as_ref()
+                .map(|cell| cell.layer == Layer::Leaf)
+                .unwrap_or(false);
+            if !is_leaf {
+                continue;
+            }
+            // Scan the 3×3 neighbourhood (excluding self), bounds-clamped.
+            let r0 = r.saturating_sub(1);
+            let c0 = c.saturating_sub(1);
+            let r1 = (r + 1).min(h - 1);
+            let c1 = (c + 1).min(w - 1);
+            let mut has_neighbour = false;
+            'scan: for (nr, row_occ) in occupied.iter().enumerate().take(r1 + 1).skip(r0) {
+                for (nc, &cell_occ) in row_occ.iter().enumerate().take(c1 + 1).skip(c0) {
+                    if nr == r && nc == c {
+                        continue;
+                    }
+                    if cell_occ {
+                        has_neighbour = true;
+                        break 'scan;
+                    }
+                }
+            }
+            if !has_neighbour {
+                scene.cells[r][c] = None;
+            }
+        }
+    }
+}
+
+/// Scatter ~15-25 fallen-leaf cells along the lower portion of the scene
+/// (rows 75–95% of height). Skips trunk cells. Deterministic per seed.
+fn scatter_fallen_leaves(scene: &mut Scene, mode: &Mode, seed: u64) {
+    let palette = palette_for_mode(mode);
+    let mut rng = sca_rng(seed ^ 0xFA11);
+
+    let row_lo = (scene.height as f64 * 0.75) as usize;
+    let row_hi = (scene.height as f64 * 0.95) as usize;
+    if row_hi <= row_lo || scene.width == 0 {
+        return;
+    }
+
+    let count: usize = rng.random_range(15..=25);
+    for _ in 0..count {
+        let row = rng.random_range(row_lo..row_hi);
+        let col = rng.random_range(0..scene.width);
+
+        // Don't bury the trunk under fallen leaves.
+        let is_trunk = scene.cells[row][col]
+            .as_ref()
+            .map(|c| c.layer == Layer::Trunk)
+            .unwrap_or(false);
+        if is_trunk {
+            continue;
+        }
+
+        let ch_idx = rng.random_range(0..LEAF_CHARS.len());
+        let shade = rng.random_range(0..palette.leaves.len());
+        scene.set(
+            row,
+            col,
+            SceneCell {
+                ch: LEAF_CHARS[ch_idx],
+                fg: palette.leaf_color(shade),
+                layer: Layer::Leaf,
+                variant_idx: ch_idx,
+            },
+        );
+    }
 }
 
 /// Branch thickness in cells, derived from subtree size.
@@ -715,6 +815,109 @@ mod tests {
                 _ => false,
             });
         assert!(differs, "modes should produce different leaf colours");
+    }
+
+    #[test]
+    fn prune_disconnected_leaves_removes_isolated_leaf() {
+        // Hand-built scene: a single Leaf cell in the middle of an empty grid
+        // should be removed because it has zero neighbours.
+        let mut scene = Scene::new(10, 10);
+        scene.set(
+            5,
+            5,
+            SceneCell {
+                ch: '&',
+                fg: (0, 0, 0),
+                layer: Layer::Leaf,
+                variant_idx: 0,
+            },
+        );
+        prune_disconnected_leaves(&mut scene);
+        assert!(
+            scene.cells[5][5].is_none(),
+            "isolated leaf should have been pruned"
+        );
+    }
+
+    #[test]
+    fn prune_disconnected_leaves_keeps_connected_leaf() {
+        // A Leaf next to a Branch must be kept (one neighbour is enough).
+        let mut scene = Scene::new(10, 10);
+        scene.set(
+            5,
+            5,
+            SceneCell {
+                ch: '&',
+                fg: (0, 0, 0),
+                layer: Layer::Leaf,
+                variant_idx: 0,
+            },
+        );
+        scene.set(
+            5,
+            6,
+            SceneCell {
+                ch: '|',
+                fg: (0, 0, 0),
+                layer: Layer::Branch,
+                variant_idx: 0,
+            },
+        );
+        prune_disconnected_leaves(&mut scene);
+        assert!(
+            scene.cells[5][5].is_some(),
+            "leaf with a Branch neighbour must NOT be pruned"
+        );
+        assert!(
+            scene.cells[5][6].is_some(),
+            "the branch neighbour itself must NOT be pruned"
+        );
+    }
+
+    /// Autumn mode scatters extra fallen-leaf cells in the lower portion of
+    /// the scene, so total leaf-cell count must exceed Standard mode at the
+    /// same seed/dimensions.
+    #[test]
+    fn autumn_mode_has_more_leaves_than_standard() {
+        let count_leaves = |s: &Scene| -> usize {
+            s.cells
+                .iter()
+                .flatten()
+                .filter(|c| matches!(c.as_ref(), Some(cell) if cell.layer == Layer::Leaf))
+                .count()
+        };
+        let std_scene = BonsaiTheme.generate(42, 100, 40, &Mode::Standard, 4);
+        let autumn = BonsaiTheme.generate(42, 100, 40, &Mode::Autumn, 4);
+        let std_n = count_leaves(&std_scene);
+        let autumn_n = count_leaves(&autumn);
+        assert!(
+            autumn_n > std_n,
+            "autumn ({autumn_n}) should have more leaf cells than standard ({std_n})"
+        );
+    }
+
+    /// The fallen-leaf scatter targets rows 75–95% of the scene. Verify at
+    /// least one Autumn leaf cell lives in that band but Standard has none
+    /// added there by this code path. (Standard may still place leaves below
+    /// 75% via canopy droop near tall narrow scenes — so we only assert the
+    /// Autumn side.)
+    #[test]
+    fn autumn_fallen_leaves_appear_in_lower_band() {
+        let scene = BonsaiTheme.generate(42, 100, 40, &Mode::Autumn, 4);
+        let row_lo = (scene.height as f64 * 0.75) as usize;
+        let row_hi = (scene.height as f64 * 0.95) as usize;
+        let any_lower_leaf = (row_lo..row_hi).any(|r| {
+            (0..scene.width).any(|c| {
+                scene.cells[r][c]
+                    .as_ref()
+                    .map(|cell| cell.layer == Layer::Leaf)
+                    .unwrap_or(false)
+            })
+        });
+        assert!(
+            any_lower_leaf,
+            "autumn mode should place at least one leaf in rows {row_lo}..{row_hi}"
+        );
     }
 
     /// Performance regression: generation should take < 50 ms on a typical

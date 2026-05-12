@@ -4,6 +4,7 @@ use crate::lsystem::LSystem;
 use crate::theme::{Decoration, Layer, Scene, SceneCell, Theme};
 use crate::tree::day_of_year_today;
 use crate::turtle::{Grid, TurtleConfig};
+use std::f64::consts::PI;
 
 /// Chars suggesting large, smooth tropical foliage.
 const LEAF_CHARS: &[char] = &['&', '#', '%', '@', '*'];
@@ -21,9 +22,11 @@ impl Theme for MonsteraTheme {
 
     // Monstera is NOT an L-system tree.
     // It is a central woody stalk with large leaves viewed FACE-ON:
-    //   • leaves are vertical ovals — you see the blade from the front
+    //   • leaves are vertical egg/teardrop shapes — wider at the petiole
+    //   • each leaf is tilted slightly so the canopy is not perfectly aligned
     //   • sinus cuts at the leaf base create the characteristic lobes
     //   • fenestrations (holes) appear in the inner zone of each blade
+    //   • aerial roots drop diagonally from the mid-trunk
     //   • stalk is always brownish; only leaf colours shift with mode
     fn generate(
         &self,
@@ -88,6 +91,7 @@ impl Theme for MonsteraTheme {
                     n_lobes,
                     leaf_idx: i,
                     seed,
+                    mode,
                 },
                 &palette,
             );
@@ -106,6 +110,21 @@ impl Theme for MonsteraTheme {
                     variant_idx: 0,
                 },
             );
+        }
+
+        // Aerial roots: 2-3 thin diagonal lines dropping from the stalk.
+        // Deterministic from seed; emerge from ~25 %–70 % of the stalk
+        // height (measured from the top), so they hang from the mid-trunk.
+        let n_roots = 2 + (seed as usize % 2); // 2 or 3
+        for r in 0..n_roots {
+            let h = (seed as usize)
+                .wrapping_mul(0x9E37_79B9)
+                .wrapping_add(r.wrapping_mul(0x85EB_CA77));
+            let frac_num = 25 + (h % 46); // 25..=70
+            let start_row = stalk_top + (stalk_height * frac_num) / 100;
+            let length = 6 + (h / 7) % 5; // 6..=10
+            let direction: i32 = if (h / 13) % 2 == 0 { 1 } else { -1 };
+            draw_aerial_root(&mut scene, start_row, stalk_x, length, direction, &palette);
         }
 
         scene
@@ -203,7 +222,7 @@ fn palette_for_mode(mode: &Mode) -> Palette {
 // Rendering helpers
 // ---------------------------------------------------------------------------
 
-struct LeafParams {
+struct LeafParams<'a> {
     cx: usize,
     cy: usize,
     rx: usize,
@@ -211,6 +230,7 @@ struct LeafParams {
     n_lobes: usize,
     leaf_idx: usize,
     seed: u64,
+    mode: &'a Mode,
 }
 
 /// Horizontal petiole from stalk to the leaf base (both at `row`).
@@ -240,15 +260,24 @@ fn draw_petiole(scene: &mut Scene, stalk_x: usize, row: usize, leaf_cx: usize, p
     }
 }
 
-/// Fill a face-on Monstera leaf (vertical oval, sinus cuts, fenestrations).
+/// Fill a face-on Monstera leaf (egg-shape, rotated, sinus cuts, fenestrations).
 ///
 /// Layout:
-///   • cy = ellipse centre (leaf tip is at cy-ry, leaf base/petiole at cy+ry)
-///   • Upper half (dy_norm < 0): smooth filled arc — the rounded leaf tip
-///   • Lower half (dy_norm > 0): split into n_lobes by sinus cuts from the base
-///   • Inner zone (0.2 < dist < 0.65): ~15 % cells left empty as fenestrations
-///   • Vertical midrib at col == cx
-fn draw_frontal_leaf(scene: &mut Scene, p: &LeafParams, palette: &Palette) {
+///   • cy = ellipse centre (leaf tip is at cy-ry, leaf base/petiole at cy+ry).
+///   • Egg/teardrop: rx tapers toward the tip (dy_rot = -1) so the leaf is
+///     widest near the petiole side (dy_rot = +1).
+///   • Each leaf is rotated by a small per-leaf angle (±~15°) using a 2-D
+///     rotation matrix on (dx, dy) BEFORE the shape test. The sinus and
+///     egg-shape calculations all use the rotated frame so the lobes still
+///     face outward along the leaf's own axis.
+///   • Lower half (dy_rot > 0.20): split into n_lobes by sinus cuts.
+///   • Inner zone (0.2 < dist < 0.65): ~15 % cells left empty as fenestrations.
+///   • Vertical midrib along screen col == cx — the visible spine connecting
+///     to the petiole.
+///   • Autumn mode: outer-edge cells (dist > 0.7) use the warmest palette
+///     colour, simulating yellowing leaf margins.
+///   • After fill, 2–3 sparse veins are drawn from midrib to leaf edge.
+fn draw_frontal_leaf(scene: &mut Scene, p: &LeafParams<'_>, palette: &Palette) {
     let LeafParams {
         cx,
         cy,
@@ -257,44 +286,75 @@ fn draw_frontal_leaf(scene: &mut Scene, p: &LeafParams, palette: &Palette) {
         n_lobes,
         leaf_idx,
         seed,
+        mode,
     } = *p;
     let rx_f = rx as f64;
     let ry_f = ry as f64;
 
-    let row_lo = cy.saturating_sub(ry);
-    let row_hi = (cy + ry).min(scene.height.saturating_sub(1));
+    // Per-leaf tilt: deterministic ±15° from leaf_idx + seed.
+    let angle_deg = (((leaf_idx as i64) + (seed as i64)).rem_euclid(31) - 15) as f64;
+    let angle = angle_deg * PI / 180.0;
+    let cos_a = angle.cos();
+    let sin_a = angle.sin();
+
+    // Rotation only adds a small extension to the bounding box; pad
+    // conservatively so we don't crop a tilted leaf.
+    let pad = (rx.max(ry)) / 4 + 1;
+    let row_lo = cy.saturating_sub(ry + pad);
+    let row_hi = (cy + ry + pad).min(scene.height.saturating_sub(1));
+    let col_lo_full = cx.saturating_sub(rx + pad);
+    let col_hi_full = (cx + rx + pad).min(scene.width.saturating_sub(1));
+
+    let is_autumn = matches!(mode, Mode::Autumn);
+    let edge_idx = palette.leaves.len().saturating_sub(1);
 
     for row in row_lo..=row_hi {
-        // dy_norm: -1 at leaf tip (top), 0 at centre, +1 at leaf base (bottom/petiole)
-        let dy_norm = (row as f64 - cy as f64) / ry_f;
-        if dy_norm.abs() >= 1.0 {
-            continue;
-        }
-        let dx_max = rx_f * (1.0 - dy_norm * dy_norm).sqrt();
-
-        let col_lo = (cx as f64 - dx_max).ceil().max(0.0) as usize;
-        let col_hi = ((cx as f64 + dx_max).floor() as usize).min(scene.width.saturating_sub(1));
-
-        if col_lo > col_hi {
+        if col_lo_full > col_hi_full {
             continue;
         }
 
-        for col in col_lo..=col_hi {
-            let dx_norm = (col as f64 - cx as f64) / rx_f;
+        for col in col_lo_full..=col_hi_full {
+            // Un-rotated normalised offsets from the leaf centre.
+            let dx_screen = (col as f64 - cx as f64) / rx_f;
+            let dy_screen = (row as f64 - cy as f64) / ry_f;
 
-            // Sinus cuts in the lower 80 % of the leaf.
-            if dy_norm > 0.20 && is_in_sinus(dx_norm, dy_norm, n_lobes) {
+            // Rotate INTO the leaf's own frame.
+            let dx_rot = dx_screen * cos_a + dy_screen * sin_a;
+            let dy_rot = -dx_screen * sin_a + dy_screen * cos_a;
+
+            if dy_rot.abs() >= 1.0 {
                 continue;
             }
 
-            // Fenestrations in inner zone (not on midrib column).
-            if col != cx && is_fenestration(row, col, dx_norm, dy_norm, leaf_idx, seed) {
+            // Egg-shape: rx narrows toward the tip (dy_rot = -1).
+            // taper = 1.0 at base (+1), 0.30 at tip (-1).
+            let taper = 1.0 - 0.35 * (1.0 - dy_rot).max(0.0);
+            let dx_max_norm = taper * (1.0 - dy_rot * dy_rot).sqrt();
+            if dx_rot.abs() > dx_max_norm {
                 continue;
             }
 
-            let shade = (leaf_idx + row + col) % palette.leaves.len();
+            // Sinus cuts (in the leaf's own frame). Normalise dx by taper so
+            // cuts stay proportional to the local width at this row.
+            if dy_rot > 0.20 && is_in_sinus(dx_rot / taper.max(1e-6), dy_rot, n_lobes) {
+                continue;
+            }
 
-            // Vertical midrib rendered as '|'.
+            // Fenestrations in inner zone (not on the screen midrib column).
+            if col != cx && is_fenestration(row, col, dx_rot, dy_rot, leaf_idx, seed) {
+                continue;
+            }
+
+            let dist = (dx_rot * dx_rot + dy_rot * dy_rot).sqrt();
+
+            // Autumn: warm/yellow edge tint.
+            let shade = if is_autumn && dist > 0.7 {
+                edge_idx
+            } else {
+                (leaf_idx + row + col) % palette.leaves.len()
+            };
+
+            // Vertical midrib rendered as '|' along screen col == cx.
             let ch = if col == cx {
                 '|'
             } else {
@@ -318,6 +378,180 @@ fn draw_frontal_leaf(scene: &mut Scene, p: &LeafParams, palette: &Palette) {
                         .wrapping_add(col.wrapping_mul(13))
                         .wrapping_add(leaf_idx))
                         % LEAF_CHARS.len(),
+                },
+            );
+        }
+    }
+
+    // Subtle veins on top of the fill (lighter green).
+    draw_leaf_veins(scene, cx, cy, rx, ry, leaf_idx, seed, angle, palette);
+}
+
+/// Draw 2–3 thin vein lines from the midrib outward to the leaf edge.
+///
+/// Each vein starts at a point on the leaf's own y-axis (the midrib) and
+/// steps outward in the rotated leaf frame, stopping when it crosses the
+/// egg-shape boundary. Drawn over existing leaf cells in a slightly lighter
+/// green; midrib cells (`|`) are skipped so the spine stays clean.
+#[allow(clippy::too_many_arguments)]
+fn draw_leaf_veins(
+    scene: &mut Scene,
+    cx: usize,
+    cy: usize,
+    rx: usize,
+    ry: usize,
+    leaf_idx: usize,
+    seed: u64,
+    angle: f64,
+    palette: &Palette,
+) {
+    if palette.leaves.len() < 2 {
+        return;
+    }
+    // leaves[1] or leaves[2] (whichever exists) — a slightly lighter green.
+    let vein_idx = palette.leaves.len().min(3) - 1;
+    let vein_color = palette.leaf_color(vein_idx);
+
+    let cos_a = angle.cos();
+    let sin_a = angle.sin();
+    let rx_f = rx as f64;
+    let ry_f = ry as f64;
+
+    // 2 or 3 veins, alternating sides.
+    let n_veins = 2 + ((leaf_idx.wrapping_add(seed as usize)) % 2); // 2..=3
+    for v in 0..n_veins {
+        let h = leaf_idx
+            .wrapping_mul(0x27D4_EB2F)
+            .wrapping_add(v.wrapping_mul(0x9E37_79B1))
+            .wrapping_add(seed as usize);
+        // Vein origin row inside the leaf along its own y-axis (-0.5..0.5).
+        let dy_rot_origin = -0.5 + ((h % 100) as f64) / 100.0;
+        // Direction in leaf frame: outward, tilted slightly toward the tip.
+        let side: f64 = if v % 2 == 0 { 1.0 } else { -1.0 };
+        let leaf_frame_step_x = side * 0.85;
+        let leaf_frame_step_y = -0.18;
+        // Convert leaf-frame step back to screen-normalised step.
+        let step_dx = leaf_frame_step_x * cos_a - leaf_frame_step_y * sin_a;
+        let step_dy = leaf_frame_step_x * sin_a + leaf_frame_step_y * cos_a;
+
+        // Origin in screen-normalised coords (from leaf-frame (0, dy_rot_origin)).
+        let origin_dx = -dy_rot_origin * sin_a;
+        let origin_dy = dy_rot_origin * cos_a;
+
+        // Step in cell-space.
+        let step_col = step_dx * rx_f * 0.18;
+        let step_row = step_dy * ry_f * 0.18;
+        let mut cur_col = cx as f64 + origin_dx * rx_f;
+        let mut cur_row = cy as f64 + origin_dy * ry_f;
+
+        // Pick a vein character based on screen-space slope.
+        let ch = if step_col.abs() < 0.25 * step_row.abs().max(1e-6) {
+            '|'
+        } else if step_col.signum() == step_row.signum() {
+            '\\'
+        } else {
+            '/'
+        };
+
+        for _ in 0..20 {
+            cur_col += step_col;
+            cur_row += step_row;
+            let r = cur_row.round();
+            let c = cur_col.round();
+            if r < 0.0 || c < 0.0 {
+                break;
+            }
+            let rr = r as usize;
+            let cc = c as usize;
+            if rr >= scene.height || cc >= scene.width {
+                break;
+            }
+            // Egg-shape inside test in the rotated leaf frame.
+            let dx_screen = (cc as f64 - cx as f64) / rx_f;
+            let dy_screen = (rr as f64 - cy as f64) / ry_f;
+            let dx_rot = dx_screen * cos_a + dy_screen * sin_a;
+            let dy_rot = -dx_screen * sin_a + dy_screen * cos_a;
+            if dy_rot.abs() >= 1.0 {
+                break;
+            }
+            let taper = 1.0 - 0.35 * (1.0 - dy_rot).max(0.0);
+            let dx_max_norm = taper * (1.0 - dy_rot * dy_rot).sqrt();
+            if dx_rot.abs() > dx_max_norm {
+                break;
+            }
+            // Only paint over existing leaf cells; never replace the midrib.
+            if let Some(existing) = scene.cells[rr][cc].clone() {
+                if existing.layer != Layer::Leaf || existing.ch == '|' {
+                    continue;
+                }
+                scene.set(
+                    rr,
+                    cc,
+                    SceneCell {
+                        ch,
+                        fg: vein_color,
+                        layer: Layer::Leaf,
+                        variant_idx: existing.variant_idx,
+                    },
+                );
+            }
+        }
+    }
+}
+
+/// Draw a single aerial root: a thin diagonal line dropping from a point on
+/// the stalk down + slightly outward. `direction` is +1 (right) or -1 (left).
+///
+/// Chars: `|` for plain drops, `\\`/`/` at drift steps, `;` at the tip.
+/// Uses trunk colour and the Branch layer; never overwrites existing cells.
+fn draw_aerial_root(
+    scene: &mut Scene,
+    start_row: usize,
+    start_col: usize,
+    length: usize,
+    direction: i32,
+    palette: &Palette,
+) {
+    if start_row >= scene.height || start_col >= scene.width {
+        return;
+    }
+    let trunk_fg = palette.trunk_color(0);
+    // Drift one column outward every 2 rows.
+    let mut col_acc: i32 = 0;
+    for step in 0..length {
+        let row = start_row + step;
+        if row >= scene.height {
+            break;
+        }
+        let drifted = step > 0 && step % 2 == 0;
+        if drifted {
+            col_acc += direction;
+        }
+        let col_signed = start_col as i32 + col_acc;
+        if col_signed < 0 || col_signed as usize >= scene.width {
+            break;
+        }
+        let col = col_signed as usize;
+        let ch = if step + 1 == length {
+            ';'
+        } else if drifted {
+            if direction > 0 {
+                '\\'
+            } else {
+                '/'
+            }
+        } else {
+            '|'
+        };
+        if scene.cells[row][col].is_none() {
+            scene.set(
+                row,
+                col,
+                SceneCell {
+                    ch,
+                    fg: trunk_fg,
+                    layer: Layer::Branch,
+                    variant_idx: 0,
                 },
             );
         }
