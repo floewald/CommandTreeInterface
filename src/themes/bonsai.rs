@@ -425,13 +425,13 @@ fn scatter_fallen_leaves(scene: &mut Scene, mode: &Mode, seed: u64) {
             continue;
         }
 
-        let ch_idx = rng.random_range(0..LEAF_CHARS.len());
+        let ch_idx = rng.random_range(0..BONSAI_LEAF_CHARS.len());
         let shade = rng.random_range(0..palette.leaves.len());
         scene.set(
             row,
             col,
             SceneCell {
-                ch: LEAF_CHARS[ch_idx],
+                ch: BONSAI_LEAF_CHARS[ch_idx],
                 fg: palette.leaf_color(shade),
                 layer: Layer::Leaf,
                 variant_idx: ch_idx,
@@ -572,6 +572,12 @@ fn direction_char(step: Vec2) -> char {
 // and stays compact, which reads as a leaf tuft rather than a starburst.
 // ---------------------------------------------------------------------------
 
+/// Bonsai uses ONLY the dense leaf chars (`& @ % # *`) for foliage. The
+/// shared LEAF_CHARS (re-exported from tree.rs) also includes thinner chars
+/// like `: ; =` which pybonsai reserves for BRANCHES, not leaves — using
+/// them in the canopy makes the foliage look airy/sparse instead of dense.
+const BONSAI_LEAF_CHARS: &[char] = &['&', '@', '%', '#', '*', '8', '0'];
+
 fn spawn_leaf_cluster(
     scene: &mut Scene,
     origin: Vec2,
@@ -580,10 +586,7 @@ fn spawn_leaf_cluster(
     rng: &mut StdRng,
 ) {
     let rx = cfg.leaf_radius;
-    // Cluster ellipse is ~30 % taller than wide — looks more like real foliage
-    // (gravity squashes branches' leaf masses vertically).
     let ry = cfg.leaf_radius * 1.3;
-    // Cluster centre offset down: leaves "hang" slightly below the branch tip.
     let cluster_centre = origin.add(Vec2::new(0.0, cfg.leaf_droop));
 
     let target = cfg.leaves_per_tip;
@@ -595,7 +598,6 @@ fn spawn_leaf_cluster(
         tries += 1;
         let dx: f64 = rng.random_range(-rx..=rx);
         let dy: f64 = rng.random_range(-ry..=ry);
-        // Reject points outside the ellipse.
         if (dx / rx).powi(2) + (dy / ry).powi(2) > 1.0 {
             continue;
         }
@@ -610,7 +612,6 @@ fn spawn_leaf_cluster(
         let row = row as usize;
         let col = col as usize;
 
-        // Don't paint over trunk cells — keep the trunk visible.
         let is_trunk = scene.cells[row][col]
             .as_ref()
             .map(|c| c.layer == Layer::Trunk)
@@ -620,14 +621,27 @@ fn spawn_leaf_cluster(
             continue;
         }
 
-        let ch_idx = (row.wrapping_mul(7) ^ col.wrapping_mul(13)) % LEAF_CHARS.len();
+        let ch_idx = (row.wrapping_mul(7) ^ col.wrapping_mul(13)) % BONSAI_LEAF_CHARS.len();
         let shade = (row + col) % palette.leaves.len();
+        let base_fg = palette.leaf_color(shade);
+        // Per-cell colour jitter — slight RGB perturbation from a position
+        // hash gives the canopy an organic mottled look instead of uniform
+        // bands of identical green.
+        let h = (row.wrapping_mul(31) ^ col.wrapping_mul(17)) as i32;
+        let g_jit = (h % 23) - 11;
+        let rb_jit = (h % 11) - 5;
+        let fg = (
+            (base_fg.0 as i32 + rb_jit).clamp(0, 255) as u8,
+            (base_fg.1 as i32 + g_jit).clamp(0, 255) as u8,
+            (base_fg.2 as i32 + rb_jit).clamp(0, 255) as u8,
+        );
+
         scene.set(
             row,
             col,
             SceneCell {
-                ch: LEAF_CHARS[ch_idx],
-                fg: palette.leaf_color(shade),
+                ch: BONSAI_LEAF_CHARS[ch_idx],
+                fg,
                 layer: Layer::Leaf,
                 variant_idx: ch_idx,
             },

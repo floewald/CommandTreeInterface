@@ -38,8 +38,9 @@ impl Theme for MonsteraTheme {
     ) -> Scene {
         let palette = palette_for_mode(mode);
 
-        // Cap at 5 (was 6) so leaves on the same side don't stack and overlap.
-        let num_leaves = (growth_step + 2).min(5);
+        // Fewer but bigger leaves — looks more like a real Monstera, where
+        // each leaf is a dramatic statement piece rather than one of many.
+        let num_leaves = (growth_step + 1).clamp(2, 4);
         let stalk_x = width / 2;
         let stalk_bottom = height.saturating_sub(1);
         let stalk_top = height / 7;
@@ -81,9 +82,10 @@ impl Theme for MonsteraTheme {
 
             // Bottom leaves largest; scale down toward the top.
             let t = i as f64 / (num_leaves as f64 - 1.0).max(1.0);
-            let ry_max = ((height as f64 * 0.18) as usize).max(3);
-            let ry = ((ry_max as f64 * (1.0 - t * 0.38)).round() as usize).max(3);
-            let rx = ((ry as f64 * 1.7).round() as usize).max(5);
+            // Was 0.18 → 0.24: leaves significantly bigger now we have fewer.
+            let ry_max = ((height as f64 * 0.24) as usize).max(4);
+            let ry = ((ry_max as f64 * (1.0 - t * 0.32)).round() as usize).max(4);
+            let rx = ((ry as f64 * 1.8).round() as usize).max(6);
 
             // Per-leaf horizontal jitter (0..3) so same-side leaves sit at
             // different distances from the stalk → less columnar stacking.
@@ -225,8 +227,10 @@ impl Theme for MonsteraTheme {
 // ---------------------------------------------------------------------------
 
 fn palette_for_mode(mode: &Mode) -> Palette {
-    // Stalk is always woody-brown regardless of season.
-    let trunk = vec![(100, 65, 30), (120, 80, 40), (140, 95, 50)];
+    // Monstera stems are GREEN (herbaceous, not woody) in real life.
+    // Slightly darker / more saturated than the leaves so the stem reads
+    // as a structural element against the foliage.
+    let trunk = vec![(35, 110, 45), (50, 130, 55), (65, 150, 65)];
     match mode {
         Mode::Standard | Mode::Season => Palette {
             leaves: vec![
@@ -792,9 +796,11 @@ mod tests {
     }
 
     #[test]
-    fn monstera_stalk_uses_brownish_color() {
+    fn monstera_stalk_uses_green_color() {
         let scene = MonsteraTheme.generate(42, 100, 40, &Mode::Standard, 4);
-        // Stalk should have R > G (brownish), unlike the green leaves.
+        // Real Monsteras have green herbaceous stems, not woody brown ones.
+        // The stalk should be GREEN (G > R), distinct from the leaves but
+        // still in the green family.
         let stalk_cell = scene
             .cells
             .iter()
@@ -802,8 +808,8 @@ mod tests {
             .find(|c| matches!(c, Some(sc) if sc.layer == Layer::Trunk));
         if let Some(Some(sc)) = stalk_cell {
             assert!(
-                sc.fg.0 > sc.fg.1,
-                "trunk should be brownish (R > G), got {:?}",
+                sc.fg.1 > sc.fg.0,
+                "monstera stalk should be greenish (G > R), got {:?}",
                 sc.fg
             );
         }
