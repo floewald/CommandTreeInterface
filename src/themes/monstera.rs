@@ -285,29 +285,78 @@ struct LeafParams<'a> {
 }
 
 /// Horizontal petiole from stalk to the leaf base (both at `row`).
-fn draw_petiole(scene: &mut Scene, stalk_x: usize, row: usize, leaf_cx: usize, palette: &Palette) {
-    let (x_from, x_to) = if leaf_cx > stalk_x {
-        (stalk_x + 1, leaf_cx.saturating_sub(1))
-    } else {
-        (leaf_cx + 1, stalk_x.saturating_sub(1))
-    };
-    if x_from > x_to || x_from >= scene.width {
+/// Arching petiole from the stem to a leaf base.
+///
+/// Models a real Monstera petiole: it rises slightly above the attachment
+/// row before bending down to meet the leaf. We sample a quadratic Bezier
+/// curve and pick each cell's char from the curve TANGENT:
+///   tx>0, ty<0 → '/'  (going up-right out of the stem)
+///   |ty|≈0    → '-'   (the flat top of the arch)
+///   tx>0, ty>0 → '\\' (descending to the leaf base)
+/// and mirrored for left-going petioles.
+fn draw_petiole(
+    scene: &mut Scene,
+    stem_col: usize,
+    stem_row: usize,
+    leaf_cx: usize,
+    palette: &Palette,
+) {
+    let p0 = (stem_col as f64, stem_row as f64);
+    let p2 = (leaf_cx as f64, stem_row as f64);
+    if (p0.0 - p2.0).abs() < 0.5 {
         return;
     }
+    // Control point lifted above the line by ~2.5 cells — gives the arch its rise.
+    let arch_height = 2.5;
+    let p1 = ((p0.0 + p2.0) / 2.0, p0.1 - arch_height);
+
+    let span = (p2.0 - p0.0).abs();
+    let n = (span * 1.5).ceil() as usize + 2;
     let fg = palette.trunk_color(1 % palette.trunk.len());
-    for col in x_from..=x_to.min(scene.width - 1) {
+
+    for i in 0..=n {
+        let t = i as f64 / n as f64;
+        let one_t = 1.0 - t;
+        let x = one_t * one_t * p0.0 + 2.0 * one_t * t * p1.0 + t * t * p2.0;
+        let y = one_t * one_t * p0.1 + 2.0 * one_t * t * p1.1 + t * t * p2.1;
+        // Tangent (derivative of B(t)).
+        let tx = 2.0 * one_t * (p1.0 - p0.0) + 2.0 * t * (p2.0 - p1.0);
+        let ty = 2.0 * one_t * (p1.1 - p0.1) + 2.0 * t * (p2.1 - p1.1);
+        let ch = petiole_char(tx, ty);
+
+        let row = y.round() as isize;
+        let col = x.round() as isize;
+        if row < 0 || col < 0 || (row as usize) >= scene.height || (col as usize) >= scene.width {
+            continue;
+        }
+        let row = row as usize;
+        let col = col as usize;
         if scene.cells[row][col].is_none() {
             scene.set(
                 row,
                 col,
                 SceneCell {
-                    ch: '-',
+                    ch,
                     fg,
                     layer: Layer::Branch,
                     variant_idx: 0,
                 },
             );
         }
+    }
+}
+
+fn petiole_char(tx: f64, ty: f64) -> char {
+    let ax = tx.abs();
+    let ay = ty.abs();
+    if ay * 2.5 < ax {
+        '-'
+    } else if ax * 2.5 < ay {
+        '|'
+    } else if tx.signum() == ty.signum() {
+        '\\'
+    } else {
+        '/'
     }
 }
 
