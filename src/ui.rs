@@ -80,10 +80,14 @@ fn build_tree_text(app: &App, width: u16, height: u16) -> Text<'static> {
     let mut lines: Vec<Line<'static>> = Vec::new();
     lines.extend(scene_to_lines(&scene, h_offset, app));
     lines.extend(pot_lines(width as usize, dec.pot_lines, dec.pot_color));
+    let overlay = app
+        .theme
+        .ground_overlay(app.seed, &app.mode, width as usize);
     lines.extend(ground_lines(
         width as usize,
         dec.ground_chars,
         dec.ground_colors,
+        &overlay,
     ));
 
     Text::from(lines)
@@ -146,15 +150,36 @@ fn ground_lines(
     width: usize,
     chars: &'static [char],
     colors: &'static [(u8, u8, u8)],
+    overlay: &[crate::theme::GroundCell],
 ) -> Vec<Line<'static>> {
-    let ground: String = (0..width).map(|i| chars[i % chars.len()]).collect();
+    // Group overlay cells by row for O(1) lookup per cell.
+    type Cell = Option<(char, (u8, u8, u8))>;
+    let n_rows = colors.len();
+    let mut per_row: Vec<Vec<Cell>> = (0..n_rows).map(|_| vec![None; width]).collect();
+    for &(r, c, ch, fg) in overlay {
+        if r < n_rows && c < width {
+            per_row[r][c] = Some((ch, fg));
+        }
+    }
+
     colors
         .iter()
-        .map(|&(r, g, b)| {
-            Line::from(Span::styled(
-                ground.clone(),
-                Style::default().fg(Color::Rgb(r, g, b)),
-            ))
+        .enumerate()
+        .map(|(row_idx, &(r, g, b))| {
+            let ground_style = Style::default().fg(Color::Rgb(r, g, b));
+            let mut spans: Vec<Span<'static>> = Vec::with_capacity(width);
+            for col in 0..width {
+                if let Some((ch, (or, og, ob))) = per_row[row_idx][col] {
+                    spans.push(Span::styled(
+                        ch.to_string(),
+                        Style::default().fg(Color::Rgb(or, og, ob)),
+                    ));
+                } else {
+                    let ch = chars[col % chars.len()];
+                    spans.push(Span::styled(ch.to_string(), ground_style));
+                }
+            }
+            Line::from(spans)
         })
         .collect()
 }

@@ -153,4 +153,15 @@ pub trait Theme: Send + Sync {
     fn animations(&self, mode: &Mode) -> Vec<Box<dyn Animation>> {
         vec![]
     }
+
+    /// Cells to overlay on the ground rows. Each entry is
+    /// `(row_within_ground, col, char, color)`. Used for autumn fallen
+    /// leaves, snow drifts, etc. Default: empty (no overlay).
+    #[allow(unused_variables)]
+    fn ground_overlay(&self, seed: u64, mode: &Mode, width: usize) -> Vec<GroundCell> {
+        vec![]
+    }
 }
+
+/// One ground-overlay cell: `(row_within_ground, col, char, rgb)`.
+pub type GroundCell = (usize, usize, char, (u8, u8, u8));

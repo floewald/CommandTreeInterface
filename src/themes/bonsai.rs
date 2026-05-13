@@ -7,7 +7,7 @@ use crate::sca::{
     catmull_rom, catmull_rom_tangent, curved_trunk, ellipse_cloud, first_child_indices, grow_from,
     leaf_indices, sca_rng, subtree_sizes, Node, ScaParams, Vec2,
 };
-use crate::theme::{Decoration, Layer, Scene, SceneCell, Theme};
+use crate::theme::{Decoration, GroundCell, Layer, Scene, SceneCell, Theme};
 use crate::tree::{day_of_year_today, palette_for_mode, LEAF_CHARS};
 use crate::turtle::{Grid, TurtleConfig};
 
@@ -69,6 +69,32 @@ impl Theme for BonsaiTheme {
     fn info_title(&self) -> &'static str {
         "ZEN GARDEN"
     }
+
+    /// Autumn: fallen leaves on the ground rows beneath the pot.
+    /// Other modes return empty (no overlay).
+    fn ground_overlay(&self, seed: u64, mode: &Mode, width: usize) -> Vec<GroundCell> {
+        if !matches!(mode, Mode::Autumn) || width == 0 {
+            return vec![];
+        }
+        let palette = palette_for_mode(mode);
+        let mut rng = sca_rng(seed ^ 0xFA11);
+        let count = ((width * 6) / 10).max(8);
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+            // 80% of leaves on the bottom ground row, 20% on the upper.
+            let row: usize = if rng.random::<f64>() < 0.8 { 1 } else { 0 };
+            let col = rng.random_range(0..width);
+            let ch_idx = rng.random_range(0..BONSAI_LEAF_CHARS.len());
+            let shade = rng.random_range(0..palette.leaves.len());
+            out.push((
+                row,
+                col,
+                BONSAI_LEAF_CHARS[ch_idx],
+                palette.leaf_color(shade),
+            ));
+        }
+        out
+    }
 }
 
 impl BonsaiTheme {
@@ -110,15 +136,10 @@ impl BonsaiTheme {
         let reveal_count = (nodes.len() as f64 * reveal_frac).ceil() as usize;
         let revealed = &nodes[..reveal_count.min(nodes.len())];
 
-        // 4. Render: thick branches + particle leaves
-        let mut scene = render_tree(revealed, &nodes, &cfg, mode, seed, width, height);
-
-        // 5. Autumn-only: scatter fallen leaves on the ground.
-        if matches!(mode, Mode::Autumn) {
-            scatter_fallen_leaves(&mut scene, mode, seed);
-        }
-
-        scene
+        // 4. Render: thick branches + particle leaves.
+        // (Autumn fallen leaves live on the ground rows via ground_overlay()
+        //  so they appear UNDER the pot, not floating in the scene.)
+        render_tree(revealed, &nodes, &cfg, mode, seed, width, height)
     }
 }
 
@@ -392,54 +413,6 @@ fn prune_disconnected_leaves(scene: &mut Scene) {
 }
 
 /// Scatter ~15-25 fallen-leaf cells along the lower portion of the scene
-/// (rows 75–95% of height). Skips trunk cells. Deterministic per seed.
-/// Drop autumn leaves on the ground. Leaves pile densely on the bottom row
-/// (just above the pot) with a few drifting up to about 2 rows above. The
-/// distribution is quadratically weighted toward the bottom so most cells
-/// are on the floor and only a sparse trail floats slightly above.
-fn scatter_fallen_leaves(scene: &mut Scene, mode: &Mode, seed: u64) {
-    if scene.height < 2 || scene.width == 0 {
-        return;
-    }
-    let palette = palette_for_mode(mode);
-    let mut rng = sca_rng(seed ^ 0xFA11);
-
-    let bottom = scene.height - 1;
-    // Cover roughly 60-80 % of the bottom row with leaves, plus a few above.
-    let count: usize = rng.random_range((scene.width * 6 / 10)..=(scene.width * 8 / 10));
-
-    for _ in 0..count {
-        // Quadratic bias toward the bottom row: u² stays near 0 most of the
-        // time → row stays near `bottom`. Occasional leaf drifts up by 1-2 rows.
-        let u: f64 = rng.random::<f64>();
-        let lift = (u * u * 2.5) as usize; // 0..=2
-        let row = bottom.saturating_sub(lift);
-        let col = rng.random_range(0..scene.width);
-
-        // Don't bury the trunk under fallen leaves.
-        let is_trunk = scene.cells[row][col]
-            .as_ref()
-            .map(|c| c.layer == Layer::Trunk)
-            .unwrap_or(false);
-        if is_trunk {
-            continue;
-        }
-
-        let ch_idx = rng.random_range(0..BONSAI_LEAF_CHARS.len());
-        let shade = rng.random_range(0..palette.leaves.len());
-        scene.set(
-            row,
-            col,
-            SceneCell {
-                ch: BONSAI_LEAF_CHARS[ch_idx],
-                fg: palette.leaf_color(shade),
-                layer: Layer::Leaf,
-                variant_idx: ch_idx,
-            },
-        );
-    }
-}
-
 /// Branch thickness in cells, derived from subtree size.
 /// Aggressive falloff: only the very root gets thick, tips stay 1 char.
 fn thickness_for(subtree_size: usize, scale: f64) -> usize {
@@ -896,50 +869,34 @@ mod tests {
         );
     }
 
-    /// Autumn mode scatters extra fallen-leaf cells in the lower portion of
-    /// the scene, so total leaf-cell count must exceed Standard mode at the
-    /// same seed/dimensions.
+    /// Autumn mode provides a non-empty ground overlay; other modes don't.
     #[test]
-    fn autumn_mode_has_more_leaves_than_standard() {
-        let count_leaves = |s: &Scene| -> usize {
-            s.cells
-                .iter()
-                .flatten()
-                .filter(|c| matches!(c.as_ref(), Some(cell) if cell.layer == Layer::Leaf))
-                .count()
-        };
-        let std_scene = BonsaiTheme.generate(42, 100, 40, &Mode::Standard, 4);
-        let autumn = BonsaiTheme.generate(42, 100, 40, &Mode::Autumn, 4);
-        let std_n = count_leaves(&std_scene);
-        let autumn_n = count_leaves(&autumn);
+    fn autumn_ground_overlay_has_cells() {
+        let overlay = BonsaiTheme.ground_overlay(42, &Mode::Autumn, 100);
         assert!(
-            autumn_n > std_n,
-            "autumn ({autumn_n}) should have more leaf cells than standard ({std_n})"
+            !overlay.is_empty(),
+            "autumn mode should produce ground-overlay cells"
         );
     }
 
-    /// The fallen-leaf scatter targets rows 75–95% of the scene. Verify at
-    /// least one Autumn leaf cell lives in that band but Standard has none
-    /// added there by this code path. (Standard may still place leaves below
-    /// 75% via canopy droop near tall narrow scenes — so we only assert the
-    /// Autumn side.)
     #[test]
-    fn autumn_fallen_leaves_appear_in_lower_band() {
-        let scene = BonsaiTheme.generate(42, 100, 40, &Mode::Autumn, 4);
-        let row_lo = (scene.height as f64 * 0.75) as usize;
-        let row_hi = (scene.height as f64 * 0.95) as usize;
-        let any_lower_leaf = (row_lo..row_hi).any(|r| {
-            (0..scene.width).any(|c| {
-                scene.cells[r][c]
-                    .as_ref()
-                    .map(|cell| cell.layer == Layer::Leaf)
-                    .unwrap_or(false)
-            })
-        });
+    fn standard_mode_has_no_ground_overlay() {
+        let overlay = BonsaiTheme.ground_overlay(42, &Mode::Standard, 100);
         assert!(
-            any_lower_leaf,
-            "autumn mode should place at least one leaf in rows {row_lo}..{row_hi}"
+            overlay.is_empty(),
+            "non-autumn modes should not produce overlay cells"
         );
+    }
+
+    /// Overlay cells stay within the (row, col) bounds (row < 2 for the
+    /// two-row ground; col < width).
+    #[test]
+    fn autumn_ground_overlay_within_bounds() {
+        let overlay = BonsaiTheme.ground_overlay(42, &Mode::Autumn, 100);
+        for (row, col, _, _) in overlay {
+            assert!(row < 2, "overlay row {row} must be < 2 (ground is 2 rows)");
+            assert!(col < 100, "overlay col {col} must be < width=100");
+        }
     }
 
     /// Performance regression: generation should take < 50 ms on a typical
