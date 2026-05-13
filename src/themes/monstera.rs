@@ -57,9 +57,19 @@ impl Theme for MonsteraTheme {
         // beside the leaves (which are filled with horizontal-ish chars).
         // Endpoints stay on-axis (envelope sin(t·π)) so the stem touches the
         // pot and reaches the canopy floor cleanly.
-        let stem_freq = 1.4 + ((seed % 5) as f64) * 0.18; // 1.40..=2.12
-        let stem_curve = 2.5_f64;
+        // Per-seed variation: amount goes 0 (straight vertical) up to ~8
+        // (extreme C-shape); frequency goes from ~0.7 (single bump → 'C')
+        // to ~2.2 (full S-curve). Independent ±1 direction.
+        let stem_curve = ((seed.wrapping_mul(0x9E37_79B9) >> 28) % 9) as f64;
+        let stem_freq = 0.7 + ((seed.wrapping_mul(0x85EB_CA77) >> 28) % 16) as f64 * 0.1;
         let stem_dir: f64 = if (seed >> 7) & 1 == 0 { 1.0 } else { -1.0 };
+        // Monstera stems are GREEN, not woody — the plant is a herbaceous vine,
+        // not a tree. Mode-aware so autumn yellows the stem too.
+        let stalk_fg: (u8, u8, u8) = match mode {
+            Mode::Autumn => (140, 150, 50),
+            Mode::Winter => (50, 95, 65),
+            _ => (60, 130, 75),
+        };
         let stem_col_at = |row: usize| -> f64 {
             if row <= stalk_top {
                 return stalk_x as f64;
@@ -104,7 +114,7 @@ impl Theme for MonsteraTheme {
             };
             let leaf_cy = node_row.saturating_sub(ry);
 
-            draw_petiole(&mut scene, stem_col_here, node_row, leaf_cx, &palette);
+            draw_petiole(&mut scene, stem_col_here, node_row, leaf_cx, stalk_fg);
 
             let n_lobes = 2 + (i + seed as usize) % 2;
             draw_frontal_leaf(
@@ -126,7 +136,6 @@ impl Theme for MonsteraTheme {
         // --- Curved stem drawn last so it shows through leaf blades.
         // Char picked from local slope: nearly-vertical → '|', otherwise
         // '/' or '\' so the stem's curve is visually obvious.
-        let stalk_fg = palette.trunk_color(0);
         for row in stalk_top..=stalk_bottom {
             let col_f = stem_col_at(row);
             let col = col_f.round() as usize;
@@ -299,20 +308,18 @@ fn draw_petiole(
     stem_col: usize,
     stem_row: usize,
     leaf_cx: usize,
-    palette: &Palette,
+    fg: (u8, u8, u8),
 ) {
     let p0 = (stem_col as f64, stem_row as f64);
     let p2 = (leaf_cx as f64, stem_row as f64);
     if (p0.0 - p2.0).abs() < 0.5 {
         return;
     }
-    // Control point lifted above the line by ~2.5 cells — gives the arch its rise.
     let arch_height = 2.5;
     let p1 = ((p0.0 + p2.0) / 2.0, p0.1 - arch_height);
 
     let span = (p2.0 - p0.0).abs();
     let n = (span * 1.5).ceil() as usize + 2;
-    let fg = palette.trunk_color(1 % palette.trunk.len());
 
     for i in 0..=n {
         let t = i as f64 / n as f64;
