@@ -10,9 +10,6 @@ use crate::app::App;
 use crate::theme::Layer;
 use crate::tree::day_and_month_today;
 
-const POT_HEIGHT: usize = 4;
-const GROUND_HEIGHT: usize = 2;
-
 pub fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
 
@@ -45,7 +42,11 @@ pub fn draw(frame: &mut Frame, app: &App) {
 }
 
 fn build_tree_text(app: &App, width: u16, height: u16) -> Text<'static> {
-    let reserved = POT_HEIGHT + GROUND_HEIGHT;
+    // Theme-derived heights: a tree theme has a 4-row pot + 2-row ground;
+    // Mt Fuji has 0-row pot + 2-row water; etc. The Decoration trait gives
+    // us the actual sizes so the scene grid shrinks/grows accordingly.
+    let dec = app.theme.decoration();
+    let reserved = dec.pot_lines.len() + dec.ground_colors.len();
     let tree_h = (height as usize).saturating_sub(reserved).max(6);
     let tree_w = (width as usize).min(120);
 
@@ -75,7 +76,6 @@ fn build_tree_text(app: &App, width: u16, height: u16) -> Text<'static> {
     };
 
     let h_offset = (width as usize).saturating_sub(tree_w) / 2;
-    let dec = app.theme.decoration();
 
     let mut lines: Vec<Line<'static>> = Vec::new();
     lines.extend(scene_to_lines(&scene, h_offset, app));

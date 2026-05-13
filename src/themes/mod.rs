@@ -1,8 +1,10 @@
 pub mod bonsai;
+pub mod fuji;
 pub mod monstera;
 pub mod tree;
 
 pub use bonsai::BonsaiTheme;
+pub use fuji::FujiTheme;
 pub use monstera::MonsteraTheme;
 pub use tree::TreeTheme;
 
@@ -22,6 +24,7 @@ impl ThemeRegistry {
             themes: HashMap::new(),
         };
         r.register(Box::new(BonsaiTheme));
+        r.register(Box::new(FujiTheme));
         r.register(Box::new(MonsteraTheme));
         r.register(Box::new(TreeTheme));
         r
@@ -60,11 +63,18 @@ mod tests {
     }
 
     #[test]
+    fn registry_contains_fuji_by_default() {
+        let reg = ThemeRegistry::default();
+        assert!(reg.get("fuji").is_some());
+    }
+
+    #[test]
     fn registry_names_returns_sorted_list() {
         let reg = ThemeRegistry::default();
         let names = reg.names();
         assert!(names.contains(&"bonsai"));
         assert!(names.contains(&"tree"));
+        assert!(names.contains(&"fuji"));
     }
 
     #[test]
