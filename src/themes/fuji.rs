@@ -52,7 +52,9 @@ impl Theme for FujiTheme {
         }
         let mut rng = StdRng::seed_from_u64(seed);
 
-        let cx = width / 2;
+        // Mountain shifted to the right (60 % from left) so the left side is
+        // free for a foreground torii gate — a classic Fuji composition.
+        let cx = (width as f64 * 0.60) as usize;
         // Peak sits a few rows down from the very top so there's room for sky.
         let peak_row = (height as f64 * 0.08) as usize;
         let base_row = height.saturating_sub(1);
@@ -113,8 +115,11 @@ impl Theme for FujiTheme {
             }
         }
 
-        // A sun/moon disc in the upper-left sky for vibe.
+        // A sun/moon disc, now in the LEFT sky (mountain has moved right).
         draw_celestial_body(&mut scene, mode, width, peak_row);
+
+        // Foreground torii gate on the left, sitting on the water line.
+        draw_torii(&mut scene, base_row, (width as f64 * 0.05) as usize);
 
         scene
     }
@@ -180,10 +185,12 @@ fn snow_color(mode: &Mode) -> (u8, u8, u8) {
     }
 }
 
-/// A small sun or moon disc in the upper-left of the sky.
+/// A small sun or moon disc in the upper sky, positioned between the
+/// left-side torii and the right-side mountain.
 fn draw_celestial_body(scene: &mut Scene, mode: &Mode, width: usize, peak_row: usize) {
     let cy = (peak_row as isize + 1).max(1) as usize;
-    let cx_disc = (width as f64 * 0.18) as usize;
+    // 30 % from left: above the torii but well clear of the mountain.
+    let cx_disc = (width as f64 * 0.30) as usize;
     let r = 2_isize;
 
     let (color, ch_centre, ch_edge) = match mode {
@@ -225,6 +232,59 @@ fn draw_celestial_body(scene: &mut Scene, mode: &Mode, width: usize, peak_row: u
                     variant_idx: 0,
                 },
             );
+        }
+    }
+}
+
+/// Vermillion torii gate — the iconic foreground element paired with Fuji
+/// (think Hakone-jinja's 'floating' torii on Lake Ashi). 7 rows × 13 cols.
+///
+/// Anatomy:
+///   row 0-1: kasagi  — top beam, extends past the posts and curves up
+///   row 2-6: hashira — two vertical posts
+///   row 4  : nuki    — horizontal cross beam between the posts
+///
+/// `anchor_row` is the BOTTOM of the art (where the posts meet the water).
+/// `anchor_col` is the LEFT edge of the 13-col-wide art rectangle.
+fn draw_torii(scene: &mut Scene, anchor_row: usize, anchor_col: usize) {
+    // Real-world torii are painted vermillion (shu-iro / 朱色).
+    const TORII_COLOR: (u8, u8, u8) = (200, 60, 40);
+
+    const TORII: &[&str] = &[
+        " ___________ ",
+        " \\_________/ ",
+        "   |     |   ",
+        "   |     |   ",
+        "   |=====|   ",
+        "   |     |   ",
+        "   |     |   ",
+    ];
+
+    let h = TORII.len();
+    for (i, line) in TORII.iter().enumerate() {
+        // anchor_row is the bottom row of the art; calc the screen row for
+        // this art-row, but skip if we'd underflow.
+        let row = match anchor_row.checked_sub(h - 1 - i) {
+            Some(r) => r,
+            None => continue,
+        };
+        for (j, ch) in line.chars().enumerate() {
+            if ch == ' ' {
+                continue;
+            }
+            let col = anchor_col + j;
+            if row < scene.height && col < scene.width {
+                scene.set(
+                    row,
+                    col,
+                    SceneCell {
+                        ch,
+                        fg: TORII_COLOR,
+                        layer: Layer::Branch, // foreground object, not snow
+                        variant_idx: 0,
+                    },
+                );
+            }
         }
     }
 }
@@ -301,6 +361,46 @@ mod tests {
             .any(|c| matches!(c, Some(sc) if sc.layer == Layer::Leaf));
         assert!(has_rock, "must have rock (Trunk-layered) cells");
         assert!(has_snow, "must have snow / celestial (Leaf-layered) cells");
+    }
+
+    #[test]
+    fn fuji_has_torii_on_the_left() {
+        // The torii is Layer::Branch, vermillion (200, 60, 40), and lives
+        // in the lower-left quadrant of the scene.
+        let s = FujiTheme.generate(42, 100, 40, &Mode::Standard, 4);
+        let in_lower_left = (s.height * 2 / 3..s.height).any(|r| {
+            (0..s.width / 3).any(|c| {
+                matches!(
+                    s.cells[r][c].as_ref(),
+                    Some(cell) if cell.layer == Layer::Branch && cell.fg == (200, 60, 40)
+                )
+            })
+        });
+        assert!(
+            in_lower_left,
+            "torii should be in the lower-left of the scene"
+        );
+    }
+
+    #[test]
+    fn fuji_mountain_is_right_of_centre() {
+        // Mountain centred at width * 0.60 → many more rock cells right
+        // of width/2 than left of it.
+        let s = FujiTheme.generate(42, 100, 40, &Mode::Standard, 4);
+        let mid = s.width / 2;
+        let count_rock = |range: std::ops::Range<usize>| -> usize {
+            s.cells
+                .iter()
+                .flat_map(|row| range.clone().map(move |c| &row[c]))
+                .filter(|cell| matches!(cell.as_ref(), Some(sc) if sc.layer == Layer::Trunk))
+                .count()
+        };
+        let left = count_rock(0..mid);
+        let right = count_rock(mid..s.width);
+        assert!(
+            right > left * 2,
+            "mountain should be right-shifted: left rock count {left} vs right {right}"
+        );
     }
 
     #[test]
