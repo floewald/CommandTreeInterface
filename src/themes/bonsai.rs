@@ -253,9 +253,15 @@ impl RecursiveCfg {
     fn for_style(style: Style, height: usize) -> Self {
         let h = height as f64;
         // Initial branch length scales with screen height (~12-15 % of h).
-        // Bumped from 0.13 → 0.20 so terminal twigs still have ~1 cell to
-        // draw (was: 0.13 × 0.75^6 = 0.05 cells → invisible).
-        let base_len = h * 0.20;
+        // base_len chosen so the worst-case upward recursion reach fits
+        // inside trunk_top_y:
+        //   reach = base_len × Σ(scale^i for i in 0..layers)
+        //         = base_len × (1 - scale^layers) / (1 - scale)
+        // For scale=0.78, layers=6: reach = base_len × 3.52.
+        // trunk_top_y is roughly h × 0.65–0.70 for the four styles, so
+        // base_len × 3.52 ≤ h × 0.65 → base_len ≤ h × 0.185. We use 0.15
+        // to leave a safety margin at the top.
+        let base_len = h * 0.15;
         match style {
             Style::Upright => RecursiveCfg {
                 num_layers: 6,
@@ -1274,6 +1280,31 @@ mod tests {
             .map(|c| c.as_ref().map(|s| s.ch))
             .collect();
         assert_eq!(ca, cb);
+    }
+
+    /// The recursive canopy must NOT extend off the top of the scene.
+    /// We check that the topmost 2 rows are empty for several seeds —
+    /// some randomness can shift the canopy upward, but with safe
+    /// initial_length math nothing should reach row 0 or 1.
+    #[test]
+    fn recursive_crown_stays_within_scene() {
+        for seed in [1u64, 42, 100, 999, 7777] {
+            for style in [
+                Style::Upright,
+                Style::Wide,
+                Style::Cascade,
+                Style::Windswept,
+            ] {
+                let scene =
+                    BonsaiTheme.generate_recursive(seed, 120, 40, &Mode::Standard, 4, style);
+                let topmost_cell =
+                    (0..2).any(|r| (0..scene.width).any(|c| scene.cells[r][c].is_some()));
+                assert!(
+                    !topmost_cell,
+                    "recursive crown grew into top 2 rows (seed={seed}, style={style:?})"
+                );
+            }
+        }
     }
 
     /// The pipe test: trunk must reach the very bottom of the scene.
