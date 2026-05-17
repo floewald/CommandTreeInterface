@@ -460,7 +460,11 @@ fn draw_frontal_leaf(scene: &mut Scene, p: &LeafParams<'_>, palette: &Palette) {
             let shade = if is_autumn && dist > 0.7 {
                 edge_idx
             } else {
-                (leaf_idx + row + col) % palette.leaves.len()
+                // Position hash, not (row+col), to avoid 45° banding.
+                (row.wrapping_mul(73)
+                    .wrapping_add(col.wrapping_mul(151))
+                    .wrapping_add(leaf_idx * 31))
+                    % palette.leaves.len()
             };
 
             // Vertical midrib rendered as '|' along screen col == cx.

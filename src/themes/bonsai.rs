@@ -318,8 +318,23 @@ fn draw_branch_recursive(
     let end = Vec2::new(pos.x + length * theta.cos(), pos.y + length * theta.sin());
 
     // Draw the branch (may no-op for very short segments via the inner len check).
-    let is_trunk = layer == 0; // first level branches treated as trunk colour
-    draw_bresenham_recursive(scene, pos, end, width.max(1), is_trunk, palette, seed);
+    // softener_pct ramps from 30 % (trunk-level branches) to ~85 % (terminal
+    // twigs), so deep tips render almost entirely as airy chars (~ ; : =)
+    // rather than directional `_ / \ |`. That's where pybonsai's delicate
+    // feathered look comes from.
+    let is_trunk = layer == 0;
+    let depth_t = (layer as f64 / max_layers.max(1) as f64).clamp(0.0, 1.0);
+    let softener_pct = (30.0 + depth_t * 55.0) as usize; // 30..=85
+    draw_bresenham_recursive(
+        scene,
+        pos,
+        end,
+        width.max(1),
+        is_trunk,
+        softener_pct,
+        palette,
+        seed,
+    );
 
     // In the first half of the recursion always at least one child (preserves
     // the silhouette). In the second half allow 0 children → natural pruning
@@ -377,6 +392,7 @@ fn draw_bresenham_recursive(
     b: Vec2,
     width: usize,
     is_trunk: bool,
+    softener_pct: usize,
     palette: &crate::color::Palette,
     seed: u64,
 ) {
@@ -410,7 +426,7 @@ fn draw_bresenham_recursive(
                 let row = row as usize;
                 let col = col as usize;
                 let h = (row.wrapping_mul(7) ^ col.wrapping_mul(13) ^ seed as usize) % 100;
-                let ch = if h < SOFTEN_PCT {
+                let ch = if h < softener_pct {
                     SOFTENER_CHARS[h % SOFTENER_CHARS.len()]
                 } else {
                     ch_dir
@@ -908,7 +924,11 @@ fn spawn_leaf_cluster(
         }
 
         let ch_idx = (row.wrapping_mul(7) ^ col.wrapping_mul(13)) % BONSAI_LEAF_CHARS.len();
-        let shade = (row + col) % palette.leaves.len();
+        // Use a position hash (not row+col) — the additive form puts every
+        // cell on the same diagonal into the same colour bucket and produces
+        // visible 45° colour bands across the canopy.
+        let shade =
+            (row.wrapping_mul(73).wrapping_add(col.wrapping_mul(151))) % palette.leaves.len();
         let base_fg = palette.leaf_color(shade);
         // Per-cell colour jitter — slight RGB perturbation from a position
         // hash gives the canopy an organic mottled look instead of uniform

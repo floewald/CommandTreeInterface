@@ -153,7 +153,9 @@ fn scene_cell(
     col: usize,
 ) -> Option<SceneCell> {
     if let Some(idx) = overlay[row][col] {
-        let shade = (row + col) % palette.leaves.len();
+        // Position hash instead of (row+col) which produces 45° colour bands.
+        let shade =
+            (row.wrapping_mul(73).wrapping_add(col.wrapping_mul(151))) % palette.leaves.len();
         Some(SceneCell {
             ch: LEAF_CHARS[idx % LEAF_CHARS.len()],
             fg: palette.leaf_color(shade),

@@ -242,7 +242,9 @@ fn grid_to_lines(grid: &Grid, palette: &Palette, rng: &mut StdRng) -> Vec<String
         for col in 0..grid.width {
             if let Some(idx) = leaf_overlay[row][col] {
                 let ch = LEAF_CHARS[idx % LEAF_CHARS.len()];
-                let shade_idx = (row + col) % palette.leaves.len();
+                // Position hash — additive (row+col) form produces 45° bands.
+                let shade_idx = (row.wrapping_mul(73).wrapping_add(col.wrapping_mul(151)))
+                    % palette.leaves.len();
                 let (r, g, b) = palette.leaf_color(shade_idx);
                 line.push_str(&ansi_fg(r, g, b));
                 line.push(ch);

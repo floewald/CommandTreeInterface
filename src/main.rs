@@ -27,16 +27,29 @@ fn main() {
             .as_secs()
     });
 
-    // For every flag the user OMITTED, randomise the value (seeded so the
-    // random combo is reproducible alongside the tree itself). User-provided
-    // values are always honoured.
-    let mut combo_rng = StdRng::seed_from_u64(seed.wrapping_add(0xC0_FFEE));
-    let mode = args.mode.unwrap_or_else(|| random_mode(&mut combo_rng));
-    let theme_kind = args.theme.unwrap_or_else(|| random_theme(&mut combo_rng));
-    let style = args.style.unwrap_or_else(|| random_style(&mut combo_rng));
-    let algorithm = args
-        .algorithm
-        .unwrap_or_else(|| random_algorithm(&mut combo_rng));
+    // Randomisation policy:
+    //   • Mode always defaults to Standard ("the green one"). Never randomised.
+    //   • Theme/Style/Algorithm: randomised ONLY when ALL THREE are unset.
+    //     If the user provides ANY of those flags, we use static defaults for
+    //     the rest (Bonsai / Upright / Sca) — not random. The intent: a bare
+    //     `bonsai-cli` invocation is surprise-me, but the moment you specify
+    //     anything, everything else is predictable.
+    let mode = args.mode.unwrap_or(cli::Mode::Standard);
+    let none_specified = args.theme.is_none() && args.style.is_none() && args.algorithm.is_none();
+    let (theme_kind, style, algorithm) = if none_specified {
+        let mut combo_rng = StdRng::seed_from_u64(seed.wrapping_add(0xC0_FFEE));
+        (
+            random_theme(&mut combo_rng),
+            random_style(&mut combo_rng),
+            random_algorithm(&mut combo_rng),
+        )
+    } else {
+        (
+            args.theme.unwrap_or(cli::Theme::Bonsai),
+            args.style.unwrap_or(cli::Style::Upright),
+            args.algorithm.unwrap_or(cli::Algorithm::Sca),
+        )
+    };
 
     let theme: Box<dyn theme::Theme> = match theme_kind {
         cli::Theme::Bonsai => Box::new(themes::BonsaiTheme),
@@ -122,17 +135,6 @@ fn random_theme(rng: &mut StdRng) -> cli::Theme {
         cli::Theme::Fuji,
         cli::Theme::Monstera,
         cli::Theme::Tree,
-    ];
-    OPTS[rng.random_range(0..OPTS.len())].clone()
-}
-
-fn random_mode(rng: &mut StdRng) -> cli::Mode {
-    const OPTS: [cli::Mode; 5] = [
-        cli::Mode::Standard,
-        cli::Mode::Blossom,
-        cli::Mode::Autumn,
-        cli::Mode::Winter,
-        cli::Mode::Season,
     ];
     OPTS[rng.random_range(0..OPTS.len())].clone()
 }
