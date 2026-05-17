@@ -243,45 +243,47 @@ impl RecursiveCfg {
     fn for_style(style: Style, height: usize) -> Self {
         let h = height as f64;
         // Initial branch length scales with screen height (~12-15 % of h).
-        let base_len = h * 0.13;
+        // Bumped from 0.13 → 0.20 so terminal twigs still have ~1 cell to
+        // draw (was: 0.13 × 0.75^6 = 0.05 cells → invisible).
+        let base_len = h * 0.20;
         match style {
             Style::Upright => RecursiveCfg {
-                num_layers: 7,
+                num_layers: 6,
                 initial_length: base_len,
-                length_scale: 0.75,
-                branch_angle: 20.0_f64.to_radians(),
-                angle_jitter: 8.0_f64.to_radians(),
+                length_scale: 0.78,
+                branch_angle: 22.0_f64.to_radians(),
+                angle_jitter: 9.0_f64.to_radians(),
                 mean_children: 2.0,
                 initial_width: 2,
                 theta_drift: 0.0,
             },
             Style::Wide => RecursiveCfg {
-                num_layers: 6,
+                num_layers: 5,
                 initial_length: base_len * 1.05,
-                length_scale: 0.78,
+                length_scale: 0.80,
                 branch_angle: 35.0_f64.to_radians(),
-                angle_jitter: 9.0_f64.to_radians(),
+                angle_jitter: 10.0_f64.to_radians(),
                 mean_children: 2.3,
                 initial_width: 2,
                 theta_drift: 0.0,
             },
             Style::Cascade => RecursiveCfg {
-                num_layers: 7,
+                num_layers: 6,
                 initial_length: base_len,
-                length_scale: 0.75,
-                branch_angle: 25.0_f64.to_radians(),
-                angle_jitter: 9.0_f64.to_radians(),
+                length_scale: 0.78,
+                branch_angle: 27.0_f64.to_radians(),
+                angle_jitter: 10.0_f64.to_radians(),
                 mean_children: 2.0,
                 initial_width: 2,
                 // Constant downward bias → deeper layers droop more.
                 theta_drift: 0.10,
             },
             Style::Windswept => RecursiveCfg {
-                num_layers: 7,
+                num_layers: 6,
                 initial_length: base_len,
-                length_scale: 0.75,
-                branch_angle: 22.0_f64.to_radians(),
-                angle_jitter: 7.0_f64.to_radians(),
+                length_scale: 0.78,
+                branch_angle: 24.0_f64.to_radians(),
+                angle_jitter: 8.0_f64.to_radians(),
                 mean_children: 2.0,
                 initial_width: 2,
                 // Constant right-ward bias → tree leans.
@@ -309,8 +311,8 @@ fn draw_branch_recursive(
     seed: u64,
 ) {
     if layer >= max_layers {
-        // Terminal tip: spawn a leaf cluster.
-        spawn_leaf_cluster(scene, pos, style_cfg, palette, rng);
+        // Terminal tip: smaller cluster (scale 0.55) so branches stay visible.
+        spawn_leaf_cluster_scaled(scene, pos, style_cfg, palette, rng, 0.55);
         return;
     }
 
@@ -318,13 +320,13 @@ fn draw_branch_recursive(
     let end = Vec2::new(pos.x + length * theta.cos(), pos.y + length * theta.sin());
 
     // Draw the branch (may no-op for very short segments via the inner len check).
-    // softener_pct ramps from 30 % (trunk-level branches) to ~85 % (terminal
-    // twigs), so deep tips render almost entirely as airy chars (~ ; : =)
-    // rather than directional `_ / \ |`. That's where pybonsai's delicate
-    // feathered look comes from.
+    // softener_pct ramps from 30 % (trunk-level branches) to 55 % (terminal
+    // twigs). Capped at 55 % so the directional chars still dominate at the
+    // tips — at 85 % branches became invisible noise instead of delicate
+    // lines.
     let is_trunk = layer == 0;
     let depth_t = (layer as f64 / max_layers.max(1) as f64).clamp(0.0, 1.0);
-    let softener_pct = (30.0 + depth_t * 55.0) as usize; // 30..=85
+    let softener_pct = (30.0 + depth_t * 25.0) as usize; // 30..=55
     draw_bresenham_recursive(
         scene,
         pos,
@@ -344,7 +346,8 @@ fn draw_branch_recursive(
     let n_children = sample_int_near(rng, rec.mean_children, min_children, 3);
 
     if n_children == 0 {
-        spawn_leaf_cluster(scene, end, style_cfg, palette, rng);
+        // Pruned mid-branch — smaller cluster.
+        spawn_leaf_cluster_scaled(scene, end, style_cfg, palette, rng, 0.55);
         return;
     }
 
@@ -425,7 +428,15 @@ fn draw_bresenham_recursive(
             {
                 let row = row as usize;
                 let col = col as usize;
-                let h = (row.wrapping_mul(7) ^ col.wrapping_mul(13) ^ seed as usize) % 100;
+                // Knuth multiplicative hash — large coprime constants scatter
+                // bits across all positions, avoiding the visible diagonal
+                // patterns of small-multiplier XOR (which leak low-frequency
+                // structure into `% N`).
+                let h = (row
+                    .wrapping_mul(2_654_435_761)
+                    .wrapping_add(col.wrapping_mul(40_503))
+                    .wrapping_add(seed as usize))
+                    % 100;
                 let ch = if h < softener_pct {
                     SOFTENER_CHARS[h % SOFTENER_CHARS.len()]
                 } else {
@@ -791,7 +802,15 @@ fn draw_smooth_segment(
                 let col = col as usize;
                 // Position-hashed character pick — same cell always gets the
                 // same char, so the result is deterministic per seed.
-                let h = (row.wrapping_mul(7) ^ col.wrapping_mul(13) ^ seed as usize) % 100;
+                // Knuth multiplicative hash — large coprime constants scatter
+                // bits across all positions, avoiding the visible diagonal
+                // patterns of small-multiplier XOR (which leak low-frequency
+                // structure into `% N`).
+                let h = (row
+                    .wrapping_mul(2_654_435_761)
+                    .wrapping_add(col.wrapping_mul(40_503))
+                    .wrapping_add(seed as usize))
+                    % 100;
                 let ch = if h < SOFTEN_PCT {
                     SOFTENER_CHARS[h % SOFTENER_CHARS.len()]
                 } else {
@@ -887,11 +906,27 @@ fn spawn_leaf_cluster(
     palette: &crate::color::Palette,
     rng: &mut StdRng,
 ) {
-    let rx = cfg.leaf_radius;
-    let ry = cfg.leaf_radius * 1.3;
-    let cluster_centre = origin.add(Vec2::new(0.0, cfg.leaf_droop));
+    spawn_leaf_cluster_scaled(scene, origin, cfg, palette, rng, 1.0);
+}
 
-    let target = cfg.leaves_per_tip;
+/// Same as `spawn_leaf_cluster` but scales `leaves_per_tip` and `leaf_radius`
+/// by `scale`. The recursive algorithm produces many more terminal tips
+/// than SCA (up to 2^layers) so each cluster must be smaller — otherwise the
+/// canopy is solid green and the delicate branches we just rendered get
+/// completely buried.
+fn spawn_leaf_cluster_scaled(
+    scene: &mut Scene,
+    origin: Vec2,
+    cfg: &StyleConfig,
+    palette: &crate::color::Palette,
+    rng: &mut StdRng,
+    scale: f64,
+) {
+    let rx = cfg.leaf_radius * scale;
+    let ry = rx * 1.3;
+    let cluster_centre = origin.add(Vec2::new(0.0, cfg.leaf_droop * scale));
+
+    let target = ((cfg.leaves_per_tip as f64 * scale * scale).round() as usize).max(2);
     let mut placed = 0;
     let mut tries = 0;
     let max_tries = target * 4;
@@ -923,7 +958,10 @@ fn spawn_leaf_cluster(
             continue;
         }
 
-        let ch_idx = (row.wrapping_mul(7) ^ col.wrapping_mul(13)) % BONSAI_LEAF_CHARS.len();
+        let ch_idx = (row
+            .wrapping_mul(2_654_435_761)
+            .wrapping_add(col.wrapping_mul(40_503)))
+            % BONSAI_LEAF_CHARS.len();
         // Use a position hash (not row+col) — the additive form puts every
         // cell on the same diagonal into the same colour bucket and produces
         // visible 45° colour bands across the canopy.
