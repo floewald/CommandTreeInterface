@@ -8,6 +8,11 @@ use crate::turtle::{bonsai_lsystem, interpret, CellKind, Grid, TurtleConfig};
 
 pub const LEAF_CHARS: &[char] = &['&', '@', '%', '#', ':', ';', '='];
 
+/// Legacy L-system bonsai renderer (pre-Theme-system). Static/export modes
+/// now route through `static_render` which respects --theme, --style, and
+/// --algorithm. This function is retained for the regression tests that
+/// pin the original pipeline's character-level behaviour.
+#[allow(dead_code)]
 pub fn render(width: u16, height: u16, seed: u64, mode: Mode, color: ColorDepth) -> String {
     let palette = palette_for_mode(&mode);
     let output = build_scene(width, height, seed, &palette);

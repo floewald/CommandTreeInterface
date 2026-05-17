@@ -4,6 +4,7 @@ mod color;
 mod lsystem;
 mod moon;
 mod sca;
+mod static_render;
 mod theme;
 mod themes;
 mod tree;
@@ -31,10 +32,20 @@ fn main() {
         cli::Theme::Tree => Box::new(themes::TreeTheme),
     };
 
-    // Export modes write to file and exit; they don't open the TUI.
+    // Static / export modes: route through static_render which respects
+    // --theme / --style / --algorithm (the old tree::render path ignored them).
     if let Some(path) = args.export {
         let (w, h) = crossterm::terminal::size().unwrap_or((80, 24));
-        let content = tree::render(w, h, seed, args.mode, color::ColorDepth::Off);
+        let content = static_render::render(
+            &*theme,
+            w as usize,
+            h as usize,
+            seed,
+            &args.mode,
+            args.style,
+            args.algorithm,
+            color::ColorDepth::Off,
+        );
         if let Err(e) = std::fs::write(&path, content) {
             eprintln!("bonsai-cli: cannot write {}: {e}", path.display());
             std::process::exit(1);
@@ -44,7 +55,16 @@ fn main() {
 
     if let Some(path) = args.export_ansi {
         let (w, h) = crossterm::terminal::size().unwrap_or((80, 24));
-        let content = tree::render(w, h, seed, args.mode, color::ColorDepth::True);
+        let content = static_render::render(
+            &*theme,
+            w as usize,
+            h as usize,
+            seed,
+            &args.mode,
+            args.style,
+            args.algorithm,
+            color::ColorDepth::True,
+        );
         if let Err(e) = std::fs::write(&path, content) {
             eprintln!("bonsai-cli: cannot write {}: {e}", path.display());
             std::process::exit(1);
@@ -61,7 +81,19 @@ fn main() {
             cli::ColorMode::C16 => color::ColorDepth::C256,
             cli::ColorMode::Off => color::ColorDepth::Off,
         };
-        print!("{}", tree::render(width, height, seed, args.mode, depth));
+        print!(
+            "{}",
+            static_render::render(
+                &*theme,
+                width as usize,
+                height as usize,
+                seed,
+                &args.mode,
+                args.style,
+                args.algorithm,
+                depth,
+            )
+        );
         return;
     }
 

@@ -1070,6 +1070,31 @@ mod tests {
     }
 
     #[test]
+    fn recursive_styles_produce_different_scenes() {
+        let up = BonsaiTheme.generate_recursive(42, 120, 40, &Mode::Standard, 4, Style::Upright);
+        let wide = BonsaiTheme.generate_recursive(42, 120, 40, &Mode::Standard, 4, Style::Wide);
+        let casc = BonsaiTheme.generate_recursive(42, 120, 40, &Mode::Standard, 4, Style::Cascade);
+        let chars = |s: &Scene| -> Vec<_> {
+            s.cells
+                .iter()
+                .flatten()
+                .map(|c| c.as_ref().map(|sc| sc.ch))
+                .collect()
+        };
+        assert_ne!(chars(&up), chars(&wide), "recursive Upright vs Wide differ");
+        assert_ne!(
+            chars(&up),
+            chars(&casc),
+            "recursive Upright vs Cascade differ"
+        );
+        assert_ne!(
+            chars(&wide),
+            chars(&casc),
+            "recursive Wide vs Cascade differ"
+        );
+    }
+
+    #[test]
     fn recursive_is_deterministic() {
         let a = BonsaiTheme.generate_recursive(7, 120, 40, &Mode::Standard, 4, Style::Wide);
         let b = BonsaiTheme.generate_recursive(7, 120, 40, &Mode::Standard, 4, Style::Wide);
