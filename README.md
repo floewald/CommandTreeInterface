@@ -31,15 +31,16 @@ interactive controls below.
 
 | Theme | Description | Status |
 |-------|-------------|--------|
-| `bonsai` | Procedural ASCII bonsai tree — the original | **Available** |
-| `monstera` | Tropical houseplant, wide spreading leaves | **Available** |
-| `temple` | Japanese pagoda, tiers build bottom-to-top | Planned (Iter 8) |
-| `torii` | Vermillion shrine gate with optional sakura | Planned (Iter 8) |
-| `bubble-tea` | Tall glass, straw, floating tapioca pearls | Planned (Iter 9) |
-| `fuji` | Mount Fuji silhouette with cherry blossoms | Planned (Iter 9) |
-| `gingerbread` | Gingerbread house, auto-selects in December | Planned (Iter 9) |
-| `coffee` | Ceramic mug with rising steam animation | Planned (Iter 10) |
-| `cake` | Birthday cake, candle flame blows in the breeze | Planned (Iter 10) |
+| `bonsai` | Procedural ASCII bonsai tree, two algorithms (`sca` and `recursive`) | **Available** |
+| `tree` | Generic L-system stochastic tree (the original engine) | **Available** |
+| `monstera` | Tropical houseplant with large frontal leaves, aerial roots, curved stem | **Available** |
+| `fuji` | Mt Fuji landscape with vermillion torii foreground, mode-aware sky | **Available** |
+| `bubble-tea` | Tall glass, straw, floating tapioca pearls | Planned |
+| `gingerbread` | Gingerbread house | Planned |
+| `coffee` | Ceramic mug with rising steam animation | Planned |
+| `cake` | Birthday cake, candle flame blows in the breeze | Planned |
+
+If you run with **no arguments at all** (e.g. just `bonsai-cli`), the theme, style, and algorithm are chosen randomly from the available options (mode always defaults to standard). The moment you specify *any* of `--theme`, `--style`, or `--algorithm`, the remaining unspecified ones use static defaults (`bonsai`, `upright`, `sca`) instead of randomising. The random combo is reproducible via `--seed`.
 
 ---
 
@@ -47,9 +48,10 @@ interactive controls below.
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--theme <THEME>` | `bonsai` | Visual theme — see table above |
+| `--theme <THEME>` | random when no flags set, else `bonsai` | Visual theme — see table above |
 | `--mode <MODE>` | `standard` | Colour palette — see [Modes](#modes) |
-| `--style <STYLE>` | `upright` | Tree silhouette (bonsai only) — see [Styles](#bonsai-styles) |
+| `--style <STYLE>` | random when no flags set, else `upright` | Tree silhouette (bonsai / tree only) |
+| `--algorithm <ALGO>` | random when no flags set, else `sca` | Bonsai growth algorithm: `sca` or `recursive` (pybonsai-style) |
 | `--seed <u64>` | current time | Reproducible output — same seed, same scene |
 | `--static-mode` | off | Print one frame to stdout, no TUI, no animation |
 | `--color <DEPTH>` | `auto` | Colour depth override — see [Colour depth](#colour-depth) |
@@ -82,14 +84,25 @@ Select with `--mode <name>` or cycle live with `m` in the TUI.
 
 ## Bonsai styles
 
-Select with `--style <name>` or cycle live with `v` in the TUI. Only applies to `--theme bonsai`.
+Select with `--style <name>` or cycle live with `v` in the TUI. Applies to `--theme bonsai` and `--theme tree`.
 
-| Style | Angle | Silhouette |
-|-------|-------|-----------|
-| `upright` | 25° | Tall, classic formal upright — default |
-| `wide` | 45° | Short, broad spreading canopy |
-| `cascade` | 25° | Trunk leans past the pot rim |
-| `windswept` | 20° | Swept asymmetrically to one side |
+| Style | Silhouette |
+|-------|-----------|
+| `upright` | Tall, classic formal upright |
+| `wide` | Short, broad spreading canopy |
+| `cascade` | Trunk leans past the pot; recursive algorithm adds a dramatic sweeping arm |
+| `windswept` | Swept asymmetrically to one side |
+
+## Bonsai algorithms
+
+`--theme bonsai` supports two underlying generation algorithms:
+
+| Algorithm | What it does |
+|-----------|--------------|
+| `sca` (default) | Space Colonization — branches grow toward attractor clouds shaped per style. Catmull-Rom spline rendering. Curved organic branches. |
+| `recursive` | Pybonsai-style top-down recursion. Bresenham line branches with width/length taper. Cascade style additionally draws a hand-crafted sweeping arm. |
+
+Toggle live in the TUI with `a`.
 
 ---
 
@@ -101,7 +114,8 @@ Press `?` inside the app to show the overlay.
 |-----|--------|
 | `r` | New scene — picks a fresh random seed and replays growth |
 | `m` | Cycle colour mode (Standard → Blossom → Autumn → Winter → Season) |
-| `v` | Cycle tree style (bonsai only — Upright → Wide → Cascade → Windswept) |
+| `v` | Cycle tree style (bonsai/tree — Upright → Wide → Cascade → Windswept) |
+| `a` | Cycle bonsai algorithm (SCA → Recursive) |
 | `g` | Replay the growth animation from the beginning |
 | `s` | Toggle the info panel |
 | `?` | Toggle this help overlay |
@@ -166,6 +180,18 @@ cargo test
 cargo clippy -- -D warnings
 cargo fmt --check
 ```
+
+---
+
+## For developers
+
+If you're going to edit the code, start here:
+
+- **[`docs/code_map.md`](docs/code_map.md)** — file-by-file overview and "where do I edit when I want to change X" lookup. Read this first.
+- **[`docs/bonsai_tuning.md`](docs/bonsai_tuning.md)** — every per-style knob in the bonsai renderer, with typical ranges and "common adjustments" recipes.
+- **[`docs/technical.md`](docs/technical.md)** — the *why*: L-systems, turtle graphics, the theme trait, ECS vs pipeline. Conceptual background.
+- **[`docs/backlog.md`](docs/backlog.md)** — what's planned, what's blocked.
+- **[`docs/progress.md`](docs/progress.md)** — historical log of attempts.
 
 ---
 
