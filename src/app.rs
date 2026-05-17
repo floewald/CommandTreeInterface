@@ -1,6 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::cli::{Mode, Style};
+use crate::cli::{Algorithm, Mode, Style};
 use crate::theme::Theme;
 
 pub const MAX_ITER: usize = 5;
@@ -16,6 +16,7 @@ pub struct App {
     pub seed: u64,
     pub mode: Mode,
     pub style: Style,
+    pub algorithm: Algorithm,
     pub theme: Box<dyn Theme>,
     pub tick: u64,
     pub growth_step: usize,
@@ -25,11 +26,18 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(seed: u64, mode: Mode, style: Style, theme: Box<dyn Theme>) -> Self {
+    pub fn new(
+        seed: u64,
+        mode: Mode,
+        style: Style,
+        algorithm: Algorithm,
+        theme: Box<dyn Theme>,
+    ) -> Self {
         Self {
             seed,
             mode,
             style,
+            algorithm,
             theme,
             tick: 0,
             growth_step: 0,
@@ -70,6 +78,17 @@ impl App {
         };
     }
 
+    /// Toggle between the SCA growth algorithm and the recursive (pybonsai-style)
+    /// algorithm. Only the bonsai theme reacts to this; other themes ignore it.
+    pub fn cycle_algorithm(&mut self) {
+        self.algorithm = match self.algorithm {
+            Algorithm::Sca => Algorithm::Recursive,
+            Algorithm::Recursive => Algorithm::Sca,
+        };
+        // Replay the growth animation so the new algorithm's tree builds up.
+        self.replay_growth();
+    }
+
     pub fn cycle_mode(&mut self) {
         self.mode = match self.mode {
             Mode::Standard => Mode::Blossom,
@@ -97,7 +116,13 @@ mod tests {
     use crate::themes::BonsaiTheme;
 
     fn make_app() -> App {
-        App::new(42, Mode::Standard, Style::Upright, Box::new(BonsaiTheme))
+        App::new(
+            42,
+            Mode::Standard,
+            Style::Upright,
+            Algorithm::Sca,
+            Box::new(BonsaiTheme),
+        )
     }
 
     #[test]

@@ -10,7 +10,7 @@ use ratatui::{backend::CrosstermBackend, Terminal};
 
 use crate::{
     app::App,
-    cli::{Mode, Style},
+    cli::{Algorithm, Mode, Style},
     theme::Theme,
     ui,
 };
@@ -21,10 +21,11 @@ pub fn run(
     seed: u64,
     mode: Mode,
     style: Style,
+    algorithm: Algorithm,
     theme: Box<dyn Theme>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut terminal = setup()?;
-    let mut app = App::new(seed, mode, style, theme);
+    let mut app = App::new(seed, mode, style, algorithm, theme);
     let result = event_loop(&mut terminal, &mut app);
     teardown(terminal)?;
     result
@@ -48,6 +49,7 @@ fn event_loop(
                         KeyCode::Char('r') => app.regenerate(),
                         KeyCode::Char('m') => app.cycle_mode(),
                         KeyCode::Char('v') => app.cycle_style(),
+                        KeyCode::Char('a') => app.cycle_algorithm(),
                         KeyCode::Char('g') => app.replay_growth(),
                         KeyCode::Char('s') => app.show_info = !app.show_info,
                         KeyCode::Char('?') => app.show_help = !app.show_help,

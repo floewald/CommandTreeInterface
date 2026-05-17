@@ -62,14 +62,24 @@ fn build_tree_text(app: &App, width: u16, height: u16) -> Text<'static> {
         };
         tree.generate_styled(app.seed, tree_w, tree_h, &app.mode, app.growth_step, ts)
     } else if let Some(bonsai) = app.theme.as_any().downcast_ref::<BonsaiTheme>() {
-        bonsai.generate_styled(
-            app.seed,
-            tree_w,
-            tree_h,
-            &app.mode,
-            app.growth_step,
-            app.style,
-        )
+        match app.algorithm {
+            crate::cli::Algorithm::Sca => bonsai.generate_styled(
+                app.seed,
+                tree_w,
+                tree_h,
+                &app.mode,
+                app.growth_step,
+                app.style,
+            ),
+            crate::cli::Algorithm::Recursive => bonsai.generate_recursive(
+                app.seed,
+                tree_w,
+                tree_h,
+                &app.mode,
+                app.growth_step,
+                app.style,
+            ),
+        }
     } else {
         app.theme
             .generate(app.seed, tree_w, tree_h, &app.mode, app.growth_step)
@@ -216,12 +226,13 @@ fn draw_help_overlay(frame: &mut Frame, area: Rect) {
         ("r", "new tree  (random seed)"),
         ("m", "cycle colour mode"),
         ("v", "cycle tree style  (bonsai only)"),
+        ("a", "cycle algorithm  (sca / recursive)"),
         ("g", "replay growth animation"),
         ("s", "toggle info panel"),
         ("?", "toggle this help"),
         ("q", "quit"),
     ];
-    let w: u16 = 36;
+    let w: u16 = 40;
     let h: u16 = LINES.len() as u16 + 2; // content + top/bottom borders
     let popup = centered_rect(w, h, area);
 

@@ -141,6 +141,285 @@ impl BonsaiTheme {
         //  so they appear UNDER the pot, not floating in the scene.)
         render_tree(revealed, &nodes, &cfg, mode, seed, width, height)
     }
+
+    // ===========================================================================
+    // Recursive (pybonsai-style) algorithm
+    //
+    // Top-down recursion: trunk top calls `draw_branch_recursive` which spawns
+    // N children at jittered angles, each ~75 % the length and 1 cell thinner.
+    // At max depth, each terminal tip gets a `spawn_leaf_cluster` (same as SCA).
+    //
+    // Produces classic fractal binary-tree silhouettes with delicate tips.
+    // ===========================================================================
+
+    pub fn generate_recursive(
+        &self,
+        seed: u64,
+        width: usize,
+        height: usize,
+        mode: &Mode,
+        growth_step: usize,
+        style: Style,
+    ) -> Scene {
+        let cfg = StyleConfig::for_style(style, width, height);
+        let palette = palette_for_mode(mode);
+        let mut scene = Scene::new(width, height);
+
+        // 1. Pre-grow the curved trunk (same as SCA — same nice S-curve)
+        let root = Vec2::new(width as f64 / 2.0, height as f64 - 1.0);
+        let trunk_top = Vec2::new(width as f64 / 2.0, cfg.trunk_top_y);
+        let mut trunk_rng = sca_rng(seed.wrapping_add(0xBAD_BEEF));
+        let trunk = curved_trunk(
+            root,
+            trunk_top,
+            cfg.trunk_segments,
+            cfg.trunk_curve,
+            &mut trunk_rng,
+        );
+
+        // Draw the trunk via Catmull-Rom (smooth) — same as SCA renderer.
+        let trunk_first_child = first_child_indices(&trunk);
+        for (i, node) in trunk.iter().enumerate().skip(1) {
+            let parent_idx = node.parent.unwrap();
+            let parent = &trunk[parent_idx];
+            let p0 = trunk[parent.parent.unwrap_or(parent_idx)].pos;
+            let p1 = parent.pos;
+            let p2 = node.pos;
+            let p3 = trunk_first_child[i]
+                .map(|c| trunk[c].pos)
+                .unwrap_or(node.pos);
+            draw_smooth_segment(&mut scene, p0, p1, p2, p3, 3, true, &palette, seed);
+        }
+
+        // 2. Configure the recursion from the style
+        let rec = RecursiveCfg::for_style(style, height);
+        // Growth_step animation: reveal more layers as growth progresses.
+        let max_layers = ((growth_step + 1) as f64 / 5.0 * rec.num_layers as f64).ceil() as usize;
+        let max_layers = max_layers.max(1).min(rec.num_layers);
+
+        let mut rng = sca_rng(seed.wrapping_add(0xDEAD_C0DE));
+
+        // 3. Recurse from the trunk top, going straight up initially.
+        draw_branch_recursive(
+            &mut scene,
+            trunk.last().map(|n| n.pos).unwrap_or(trunk_top),
+            0,
+            max_layers,
+            rec.initial_length,
+            rec.initial_width,
+            -std::f64::consts::FRAC_PI_2, // theta = -PI/2 → pointing up
+            &rec,
+            &cfg,
+            &palette,
+            &mut rng,
+            seed,
+        );
+
+        scene
+    }
+}
+
+/// Per-style tuning for the recursive algorithm.
+struct RecursiveCfg {
+    /// Recursion depth (number of layers below the trunk top).
+    num_layers: usize,
+    /// Length of the first (level-0) branch from the trunk top.
+    initial_length: f64,
+    /// Length scale per layer (typically 0.7-0.8).
+    length_scale: f64,
+    /// Mean half-angle per child (in radians), measured from the parent.
+    branch_angle: f64,
+    /// Std-dev of per-call angle jitter (in radians).
+    angle_jitter: f64,
+    /// Mean number of children per parent (rounded; min 1).
+    mean_children: f64,
+    /// Initial branch width in cells (saturates to 1 at deep layers).
+    initial_width: usize,
+    /// Constant theta offset added each recursion — gives cascade/windswept lean.
+    theta_drift: f64,
+}
+
+impl RecursiveCfg {
+    fn for_style(style: Style, height: usize) -> Self {
+        let h = height as f64;
+        // Initial branch length scales with screen height (~12-15 % of h).
+        let base_len = h * 0.13;
+        match style {
+            Style::Upright => RecursiveCfg {
+                num_layers: 7,
+                initial_length: base_len,
+                length_scale: 0.75,
+                branch_angle: 20.0_f64.to_radians(),
+                angle_jitter: 8.0_f64.to_radians(),
+                mean_children: 2.0,
+                initial_width: 3,
+                theta_drift: 0.0,
+            },
+            Style::Wide => RecursiveCfg {
+                num_layers: 6,
+                initial_length: base_len * 1.05,
+                length_scale: 0.78,
+                branch_angle: 35.0_f64.to_radians(),
+                angle_jitter: 9.0_f64.to_radians(),
+                mean_children: 2.3,
+                initial_width: 3,
+                theta_drift: 0.0,
+            },
+            Style::Cascade => RecursiveCfg {
+                num_layers: 7,
+                initial_length: base_len,
+                length_scale: 0.75,
+                branch_angle: 25.0_f64.to_radians(),
+                angle_jitter: 9.0_f64.to_radians(),
+                mean_children: 2.0,
+                initial_width: 3,
+                // Constant downward bias → deeper layers droop more.
+                theta_drift: 0.10,
+            },
+            Style::Windswept => RecursiveCfg {
+                num_layers: 7,
+                initial_length: base_len,
+                length_scale: 0.75,
+                branch_angle: 22.0_f64.to_radians(),
+                angle_jitter: 7.0_f64.to_radians(),
+                mean_children: 2.0,
+                initial_width: 3,
+                // Constant right-ward bias → tree leans.
+                theta_drift: 0.14,
+            },
+        }
+    }
+}
+
+/// Recursive branching call. `theta` is measured from screen-up (-PI/2),
+/// rotating clockwise for positive values.
+#[allow(clippy::too_many_arguments)]
+fn draw_branch_recursive(
+    scene: &mut Scene,
+    pos: Vec2,
+    layer: usize,
+    max_layers: usize,
+    length: f64,
+    width: usize,
+    theta: f64,
+    rec: &RecursiveCfg,
+    style_cfg: &StyleConfig,
+    palette: &crate::color::Palette,
+    rng: &mut StdRng,
+    seed: u64,
+) {
+    if layer >= max_layers || length < 1.0 {
+        // Terminal tip: spawn a leaf cluster.
+        spawn_leaf_cluster(scene, pos, style_cfg, palette, rng);
+        return;
+    }
+
+    // Endpoint via trig: theta=0 → right, theta=-PI/2 → up, theta=PI/2 → down.
+    let end = Vec2::new(pos.x + length * theta.cos(), pos.y + length * theta.sin());
+
+    // Draw the branch as a plain Bresenham thick segment. The trunk colour
+    // index increases with depth so deeper twigs get lighter.
+    let is_trunk = layer == 0; // first level branches treated as trunk colour
+    draw_bresenham_thick(scene, pos, end, width.max(1), is_trunk, palette, seed);
+
+    // Number of children: normal-ish via two random draws.
+    let n_children = sample_int_near(rng, rec.mean_children, 1, 3);
+
+    let mut sign = 1.0;
+    for _ in 0..n_children {
+        let jitter = (rng.random::<f64>() - 0.5) * 2.0 * rec.angle_jitter;
+        let new_theta = theta + sign * rec.branch_angle + jitter + rec.theta_drift;
+        let new_length = length * rec.length_scale;
+        let new_width = width.saturating_sub(1).max(1);
+
+        draw_branch_recursive(
+            scene,
+            end,
+            layer + 1,
+            max_layers,
+            new_length,
+            new_width,
+            new_theta,
+            rec,
+            style_cfg,
+            palette,
+            rng,
+            seed,
+        );
+        sign = -sign;
+    }
+}
+
+/// Sample a small integer near `mean`, clamped to `[lo, hi]`.
+/// Two draws ≈ Irwin-Hall(2)/2 → roughly normal-ish around mean.
+fn sample_int_near(rng: &mut StdRng, mean: f64, lo: usize, hi: usize) -> usize {
+    let u: f64 = (rng.random::<f64>() + rng.random::<f64>()) * 0.5; // 0..1, centered
+    let v = mean + (u - 0.5) * 1.2; // jitter range ≈ ±0.6
+    (v.round() as i64).clamp(lo as i64, hi as i64) as usize
+}
+
+/// Plain Bresenham thick line (no Catmull-Rom spline) — gives pybonsai's
+/// delicate "jointed" branch feel. Same softener-char substitution as
+/// draw_smooth_segment for cell-level texture continuity.
+#[allow(clippy::too_many_arguments)]
+fn draw_bresenham_thick(
+    scene: &mut Scene,
+    a: Vec2,
+    b: Vec2,
+    width: usize,
+    is_trunk: bool,
+    palette: &crate::color::Palette,
+    seed: u64,
+) {
+    let dir = b.sub(a);
+    let len = dir.length();
+    if len < 0.5 {
+        return;
+    }
+    let step = Vec2::new(dir.x / len, dir.y / len);
+    let perp = Vec2::new(-step.y, step.x);
+    let n_samples = len.ceil() as usize + 1;
+    let layer = if is_trunk {
+        Layer::Trunk
+    } else {
+        Layer::Branch
+    };
+    let depth_idx = if is_trunk { 0 } else { 1 };
+    let fg = palette.trunk_color(depth_idx);
+    let ch_dir = direction_char(step);
+
+    for i in 0..=n_samples {
+        let p = a.add(step.scale(i as f64));
+        let half = (width as f64 - 1.0) / 2.0;
+        let mut k = -half;
+        while k <= half + 1e-6 {
+            let q = p.add(perp.scale(k));
+            let row = q.y.round() as isize;
+            let col = q.x.round() as isize;
+            if row >= 0 && col >= 0 && (row as usize) < scene.height && (col as usize) < scene.width
+            {
+                let row = row as usize;
+                let col = col as usize;
+                let h = (row.wrapping_mul(7) ^ col.wrapping_mul(13) ^ seed as usize) % 100;
+                let ch = if h < SOFTEN_PCT {
+                    SOFTENER_CHARS[h % SOFTENER_CHARS.len()]
+                } else {
+                    ch_dir
+                };
+                scene.set(
+                    row,
+                    col,
+                    SceneCell {
+                        ch,
+                        fg,
+                        layer,
+                        variant_idx: 0,
+                    },
+                );
+            }
+            k += 1.0;
+        }
+    }
 }
 
 // ===========================================================================
@@ -748,6 +1027,65 @@ mod tests {
         let small = BonsaiTheme.generate(42, 100, 40, &Mode::Standard, 0);
         let full = BonsaiTheme.generate(42, 100, 40, &Mode::Standard, 4);
         assert!(count(&full) > count(&small));
+    }
+
+    #[test]
+    fn recursive_algorithm_produces_branch_and_leaf_cells() {
+        let s = BonsaiTheme.generate_recursive(42, 120, 40, &Mode::Standard, 4, Style::Upright);
+        let mut has_branch = false;
+        let mut has_leaf = false;
+        let mut has_trunk = false;
+        for cell in s.cells.iter().flatten().flatten() {
+            match cell.layer {
+                Layer::Trunk => has_trunk = true,
+                Layer::Branch => has_branch = true,
+                Layer::Leaf => has_leaf = true,
+            }
+        }
+        assert!(has_trunk, "recursive must include trunk cells");
+        assert!(has_branch, "recursive must include branch cells");
+        assert!(has_leaf, "recursive must include leaf cells");
+    }
+
+    #[test]
+    fn recursive_differs_from_sca_for_same_seed() {
+        let sca = BonsaiTheme.generate_styled(42, 120, 40, &Mode::Standard, 4, Style::Upright);
+        let rec = BonsaiTheme.generate_recursive(42, 120, 40, &Mode::Standard, 4, Style::Upright);
+        let ca: Vec<_> = sca
+            .cells
+            .iter()
+            .flatten()
+            .map(|c| c.as_ref().map(|s| s.ch))
+            .collect();
+        let cb: Vec<_> = rec
+            .cells
+            .iter()
+            .flatten()
+            .map(|c| c.as_ref().map(|s| s.ch))
+            .collect();
+        assert_ne!(
+            ca, cb,
+            "the two algorithms must produce visibly different output"
+        );
+    }
+
+    #[test]
+    fn recursive_is_deterministic() {
+        let a = BonsaiTheme.generate_recursive(7, 120, 40, &Mode::Standard, 4, Style::Wide);
+        let b = BonsaiTheme.generate_recursive(7, 120, 40, &Mode::Standard, 4, Style::Wide);
+        let ca: Vec<_> = a
+            .cells
+            .iter()
+            .flatten()
+            .map(|c| c.as_ref().map(|s| s.ch))
+            .collect();
+        let cb: Vec<_> = b
+            .cells
+            .iter()
+            .flatten()
+            .map(|c| c.as_ref().map(|s| s.ch))
+            .collect();
+        assert_eq!(ca, cb);
     }
 
     /// The pipe test: trunk must reach the very bottom of the scene.

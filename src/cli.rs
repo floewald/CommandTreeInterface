@@ -40,6 +40,25 @@ pub struct Args {
         help = "Bonsai silhouette style",
     )]
     pub style: Style,
+
+    #[arg(
+        long,
+        value_enum,
+        default_value_t = Algorithm::Sca,
+        help = "Bonsai growth algorithm: sca (default) or recursive (pybonsai-style)"
+    )]
+    pub algorithm: Algorithm,
+}
+
+/// Which growth algorithm the bonsai theme uses.
+///   `Sca`       — Space Colonization toward attractor clouds (our default).
+///   `Recursive` — pybonsai-style top-down recursive branching with width
+///                 taper and angle jitter; produces delicate fractal trees.
+#[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Default)]
+pub enum Algorithm {
+    #[default]
+    Sca,
+    Recursive,
 }
 
 #[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Default)]
