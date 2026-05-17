@@ -13,6 +13,8 @@ mod turtle;
 mod ui;
 
 use clap::Parser;
+use rand::rngs::StdRng;
+use rand::{RngExt, SeedableRng};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn main() {
@@ -25,7 +27,18 @@ fn main() {
             .as_secs()
     });
 
-    let theme: Box<dyn theme::Theme> = match args.theme {
+    // For every flag the user OMITTED, randomise the value (seeded so the
+    // random combo is reproducible alongside the tree itself). User-provided
+    // values are always honoured.
+    let mut combo_rng = StdRng::seed_from_u64(seed.wrapping_add(0xC0_FFEE));
+    let mode = args.mode.unwrap_or_else(|| random_mode(&mut combo_rng));
+    let theme_kind = args.theme.unwrap_or_else(|| random_theme(&mut combo_rng));
+    let style = args.style.unwrap_or_else(|| random_style(&mut combo_rng));
+    let algorithm = args
+        .algorithm
+        .unwrap_or_else(|| random_algorithm(&mut combo_rng));
+
+    let theme: Box<dyn theme::Theme> = match theme_kind {
         cli::Theme::Bonsai => Box::new(themes::BonsaiTheme),
         cli::Theme::Fuji => Box::new(themes::FujiTheme),
         cli::Theme::Monstera => Box::new(themes::MonsteraTheme),
@@ -41,9 +54,9 @@ fn main() {
             w as usize,
             h as usize,
             seed,
-            &args.mode,
-            args.style,
-            args.algorithm,
+            &mode,
+            style,
+            algorithm,
             color::ColorDepth::Off,
         );
         if let Err(e) = std::fs::write(&path, content) {
@@ -60,9 +73,9 @@ fn main() {
             w as usize,
             h as usize,
             seed,
-            &args.mode,
-            args.style,
-            args.algorithm,
+            &mode,
+            style,
+            algorithm,
             color::ColorDepth::True,
         );
         if let Err(e) = std::fs::write(&path, content) {
@@ -88,19 +101,55 @@ fn main() {
                 width as usize,
                 height as usize,
                 seed,
-                &args.mode,
-                args.style,
-                args.algorithm,
+                &mode,
+                style,
+                algorithm,
                 depth,
             )
         );
         return;
     }
 
-    if let Err(e) = tui::run(seed, args.mode, args.style, args.algorithm, theme) {
+    if let Err(e) = tui::run(seed, mode, style, algorithm, theme) {
         eprintln!("bonsai-cli: {e}");
         std::process::exit(1);
     }
+}
+
+fn random_theme(rng: &mut StdRng) -> cli::Theme {
+    const OPTS: [cli::Theme; 4] = [
+        cli::Theme::Bonsai,
+        cli::Theme::Fuji,
+        cli::Theme::Monstera,
+        cli::Theme::Tree,
+    ];
+    OPTS[rng.random_range(0..OPTS.len())].clone()
+}
+
+fn random_mode(rng: &mut StdRng) -> cli::Mode {
+    const OPTS: [cli::Mode; 5] = [
+        cli::Mode::Standard,
+        cli::Mode::Blossom,
+        cli::Mode::Autumn,
+        cli::Mode::Winter,
+        cli::Mode::Season,
+    ];
+    OPTS[rng.random_range(0..OPTS.len())].clone()
+}
+
+fn random_style(rng: &mut StdRng) -> cli::Style {
+    const OPTS: [cli::Style; 4] = [
+        cli::Style::Upright,
+        cli::Style::Wide,
+        cli::Style::Cascade,
+        cli::Style::Windswept,
+    ];
+    OPTS[rng.random_range(0..OPTS.len())]
+}
+
+fn random_algorithm(rng: &mut StdRng) -> cli::Algorithm {
+    const OPTS: [cli::Algorithm; 2] = [cli::Algorithm::Sca, cli::Algorithm::Recursive];
+    OPTS[rng.random_range(0..OPTS.len())]
 }
 
 #[cfg(test)]

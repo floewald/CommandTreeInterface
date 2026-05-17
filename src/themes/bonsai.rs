@@ -252,7 +252,7 @@ impl RecursiveCfg {
                 branch_angle: 20.0_f64.to_radians(),
                 angle_jitter: 8.0_f64.to_radians(),
                 mean_children: 2.0,
-                initial_width: 3,
+                initial_width: 2,
                 theta_drift: 0.0,
             },
             Style::Wide => RecursiveCfg {
@@ -262,7 +262,7 @@ impl RecursiveCfg {
                 branch_angle: 35.0_f64.to_radians(),
                 angle_jitter: 9.0_f64.to_radians(),
                 mean_children: 2.3,
-                initial_width: 3,
+                initial_width: 2,
                 theta_drift: 0.0,
             },
             Style::Cascade => RecursiveCfg {
@@ -272,7 +272,7 @@ impl RecursiveCfg {
                 branch_angle: 25.0_f64.to_radians(),
                 angle_jitter: 9.0_f64.to_radians(),
                 mean_children: 2.0,
-                initial_width: 3,
+                initial_width: 2,
                 // Constant downward bias → deeper layers droop more.
                 theta_drift: 0.10,
             },
@@ -283,7 +283,7 @@ impl RecursiveCfg {
                 branch_angle: 22.0_f64.to_radians(),
                 angle_jitter: 7.0_f64.to_radians(),
                 mean_children: 2.0,
-                initial_width: 3,
+                initial_width: 2,
                 // Constant right-ward bias → tree leans.
                 theta_drift: 0.14,
             },
@@ -308,7 +308,7 @@ fn draw_branch_recursive(
     rng: &mut StdRng,
     seed: u64,
 ) {
-    if layer >= max_layers || length < 1.0 {
+    if layer >= max_layers {
         // Terminal tip: spawn a leaf cluster.
         spawn_leaf_cluster(scene, pos, style_cfg, palette, rng);
         return;
@@ -317,13 +317,21 @@ fn draw_branch_recursive(
     // Endpoint via trig: theta=0 → right, theta=-PI/2 → up, theta=PI/2 → down.
     let end = Vec2::new(pos.x + length * theta.cos(), pos.y + length * theta.sin());
 
-    // Draw the branch as a plain Bresenham thick segment. The trunk colour
-    // index increases with depth so deeper twigs get lighter.
+    // Draw the branch (may no-op for very short segments via the inner len check).
     let is_trunk = layer == 0; // first level branches treated as trunk colour
-    draw_bresenham_thick(scene, pos, end, width.max(1), is_trunk, palette, seed);
+    draw_bresenham_recursive(scene, pos, end, width.max(1), is_trunk, palette, seed);
 
-    // Number of children: normal-ish via two random draws.
-    let n_children = sample_int_near(rng, rec.mean_children, 1, 3);
+    // In the first half of the recursion always at least one child (preserves
+    // the silhouette). In the second half allow 0 children → natural pruning
+    // with a leaf cluster at the cut point. Less crowded than the old "always
+    // ≥1" version that forced every node to branch.
+    let min_children = if layer < max_layers / 2 { 1 } else { 0 };
+    let n_children = sample_int_near(rng, rec.mean_children, min_children, 3);
+
+    if n_children == 0 {
+        spawn_leaf_cluster(scene, end, style_cfg, palette, rng);
+        return;
+    }
 
     let mut sign = 1.0;
     for _ in 0..n_children {
@@ -358,11 +366,12 @@ fn sample_int_near(rng: &mut StdRng, mean: f64, lo: usize, hi: usize) -> usize {
     (v.round() as i64).clamp(lo as i64, hi as i64) as usize
 }
 
-/// Plain Bresenham thick line (no Catmull-Rom spline) — gives pybonsai's
-/// delicate "jointed" branch feel. Same softener-char substitution as
-/// draw_smooth_segment for cell-level texture continuity.
+/// Bresenham thick line for the recursive algorithm. Uses
+/// `direction_char_recursive` which picks `_` (underscore, sits at the
+/// bottom of the cell) for near-horizontal segments — the visual "weight"
+/// drops noticeably vs `-`, giving pybonsai's delicate twig feel.
 #[allow(clippy::too_many_arguments)]
-fn draw_bresenham_thick(
+fn draw_bresenham_recursive(
     scene: &mut Scene,
     a: Vec2,
     b: Vec2,
@@ -386,7 +395,7 @@ fn draw_bresenham_thick(
     };
     let depth_idx = if is_trunk { 0 } else { 1 };
     let fg = palette.trunk_color(depth_idx);
-    let ch_dir = direction_char(step);
+    let ch_dir = direction_char_recursive(step);
 
     for i in 0..=n_samples {
         let p = a.add(step.scale(i as f64));
@@ -802,6 +811,31 @@ fn direction_char(step: Vec2) -> char {
     if ratio < 0.41 {
         if ax > ay {
             '-'
+        } else {
+            '|'
+        }
+    } else if step.x.signum() == step.y.signum() {
+        '\\'
+    } else {
+        '/'
+    }
+}
+
+/// Same as `direction_char` but picks `_` (underscore) for near-horizontal
+/// instead of `-` (dash). The underscore sits at the bottom of its cell so
+/// the branch reads as a thin line at the bottom of the row rather than a
+/// horizontal bar through the middle — significantly more delicate.
+fn direction_char_recursive(step: Vec2) -> char {
+    let ax = step.x.abs();
+    let ay = step.y.abs();
+    let ratio = if ax > ay {
+        ay / ax.max(1e-9)
+    } else {
+        ax / ay.max(1e-9)
+    };
+    if ratio < 0.41 {
+        if ax > ay {
+            '_'
         } else {
             '|'
         }

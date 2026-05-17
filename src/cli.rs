@@ -7,8 +7,9 @@ use clap::{Parser, ValueEnum};
     version
 )]
 pub struct Args {
-    #[arg(long, value_enum, default_value_t = Mode::Standard)]
-    pub mode: Mode,
+    /// Colour palette / season. If omitted, a random mode is picked.
+    #[arg(long, value_enum)]
+    pub mode: Option<Mode>,
 
     #[arg(long, help = "Seed for reproducible tree generation")]
     pub seed: Option<u64>,
@@ -16,8 +17,9 @@ pub struct Args {
     #[arg(long, help = "Render static final state, no animation")]
     pub static_mode: bool,
 
-    #[arg(long, value_enum, default_value_t = Theme::Bonsai)]
-    pub theme: Theme,
+    /// Scene theme. If omitted, a random theme is picked.
+    #[arg(long, value_enum)]
+    pub theme: Option<Theme>,
 
     #[arg(
         long,
@@ -33,21 +35,13 @@ pub struct Args {
     #[arg(long, value_name = "FILE", help = "Export ANSI-colored output to file")]
     pub export_ansi: Option<std::path::PathBuf>,
 
-    #[arg(
-        long,
-        value_enum,
-        default_value_t = Style::Upright,
-        help = "Bonsai silhouette style",
-    )]
-    pub style: Style,
+    /// Bonsai silhouette style. If omitted, a random style is picked.
+    #[arg(long, value_enum, help = "Bonsai silhouette style")]
+    pub style: Option<Style>,
 
-    #[arg(
-        long,
-        value_enum,
-        default_value_t = Algorithm::Sca,
-        help = "Bonsai growth algorithm: sca (default) or recursive (pybonsai-style)"
-    )]
-    pub algorithm: Algorithm,
+    /// Bonsai growth algorithm. If omitted, a random algorithm is picked.
+    #[arg(long, value_enum, help = "Bonsai growth algorithm: sca | recursive")]
+    pub algorithm: Option<Algorithm>,
 }
 
 /// Which growth algorithm the bonsai theme uses.
@@ -109,10 +103,14 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_standard_mode_animated_bonsai() {
+    fn no_args_means_random_mode_theme_style_algorithm() {
+        // None of mode/theme/style/algorithm have a fixed default any more —
+        // omitting them at the CLI now signals "pick randomly in main".
         let args = parse(&[]);
-        assert_eq!(args.mode, Mode::Standard);
-        assert_eq!(args.theme, Theme::Bonsai);
+        assert!(args.mode.is_none());
+        assert!(args.theme.is_none());
+        assert!(args.style.is_none());
+        assert!(args.algorithm.is_none());
         assert!(!args.static_mode);
         assert!(args.seed.is_none());
     }
@@ -120,25 +118,25 @@ mod tests {
     #[test]
     fn mode_autumn_parses() {
         let args = parse(&["--mode", "autumn"]);
-        assert_eq!(args.mode, Mode::Autumn);
+        assert_eq!(args.mode, Some(Mode::Autumn));
     }
 
     #[test]
     fn mode_blossom_parses() {
         let args = parse(&["--mode", "blossom"]);
-        assert_eq!(args.mode, Mode::Blossom);
+        assert_eq!(args.mode, Some(Mode::Blossom));
     }
 
     #[test]
     fn mode_winter_parses() {
         let args = parse(&["--mode", "winter"]);
-        assert_eq!(args.mode, Mode::Winter);
+        assert_eq!(args.mode, Some(Mode::Winter));
     }
 
     #[test]
     fn mode_season_parses() {
         let args = parse(&["--mode", "season"]);
-        assert_eq!(args.mode, Mode::Season);
+        assert_eq!(args.mode, Some(Mode::Season));
     }
 
     #[test]
