@@ -52,16 +52,19 @@ impl Theme for FujiTheme {
         }
         let mut rng = StdRng::seed_from_u64(seed);
 
-        // Mountain shifted to the right (60 % from left) so the left side is
-        // free for a foreground torii gate — a classic Fuji composition.
-        let cx = (width as f64 * 0.60) as usize;
-        // Peak sits a few rows down from the very top so there's room for sky.
-        let peak_row = (height as f64 * 0.08) as usize;
+        // Mountain shifted to the right (62 % from left) so the left side is
+        // free for the foreground torii — a classic Fuji composition with
+        // forced perspective: small distant mountain + large near torii.
+        let cx = (width as f64 * 0.62) as usize;
+        // Peak lower in the frame than before (was 8 % → now 18 %) so the
+        // mountain reads as a distant horizon shape, not a looming wall.
+        let peak_row = (height as f64 * 0.18) as usize;
         let base_row = height.saturating_sub(1);
         let mountain_height = (base_row - peak_row).max(1);
 
-        // Base half-width: the mountain footprint covers ~70 % of the screen.
-        let base_half = (width as f64 * 0.35).round() as usize;
+        // Narrower base (was 0.35 → now 0.18) so the whole mountain takes
+        // ~36 % of screen width instead of 70 %. Reads as further-away.
+        let base_half = (width as f64 * 0.18).round() as usize;
         // Slope shape: 0.6 = concave (Fuji-like), 1.0 = straight triangle.
         let taper: f64 = 0.65;
 
@@ -187,8 +190,11 @@ fn snow_color(mode: &Mode) -> (u8, u8, u8) {
 
 /// A small sun or moon disc in the upper sky, positioned between the
 /// left-side torii and the right-side mountain.
-fn draw_celestial_body(scene: &mut Scene, mode: &Mode, width: usize, peak_row: usize) {
-    let cy = (peak_row as isize + 1).max(1) as usize;
+fn draw_celestial_body(scene: &mut Scene, mode: &Mode, width: usize, _peak_row: usize) {
+    // Fixed upper-sky position (not anchored to peak_row, which dropped when
+    // the mountain shrank for the forced-perspective look).
+    let cy = (scene.height as f64 * 0.10) as usize;
+    let cy = cy.max(2);
     // 30 % from left: above the torii but well clear of the mountain.
     let cx_disc = (width as f64 * 0.30) as usize;
     let r = 2_isize;
@@ -251,13 +257,17 @@ fn draw_torii(scene: &mut Scene, anchor_row: usize, anchor_col: usize) {
     const TORII_COLOR: (u8, u8, u8) = (200, 60, 40);
 
     const TORII: &[&str] = &[
-        " ___________ ",
-        " \\_________/ ",
-        "   |     |   ",
-        "   |     |   ",
-        "   |=====|   ",
-        "   |     |   ",
-        "   |     |   ",
+        " _________________ ",
+        " \\_______________/ ",
+        "    ||       ||    ",
+        "    ||       ||    ",
+        "    ||       ||    ",
+        "    ||       ||    ",
+        "    ||=======||    ",
+        "    ||       ||    ",
+        "    ||       ||    ",
+        "    ||       ||    ",
+        "    ||       ||    ",
     ];
 
     let h = TORII.len();
