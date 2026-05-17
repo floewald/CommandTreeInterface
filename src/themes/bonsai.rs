@@ -200,9 +200,10 @@ impl BonsaiTheme {
         let mut rng = sca_rng(seed.wrapping_add(0xDEAD_C0DE));
 
         // 3. Recurse from the trunk top, going straight up initially.
+        let trunk_top_pos = trunk.last().map(|n| n.pos).unwrap_or(trunk_top);
         draw_branch_recursive(
             &mut scene,
-            trunk.last().map(|n| n.pos).unwrap_or(trunk_top),
+            trunk_top_pos,
             0,
             max_layers,
             rec.initial_length,
@@ -214,6 +215,15 @@ impl BonsaiTheme {
             &mut rng,
             seed,
         );
+
+        // 4. Cascade style only: draw a single hand-crafted "rebel" arm
+        // going down-right past the canopy, with leaf clusters trailing
+        // along its length. This is the iconic dramatic cascade element
+        // that pybonsai-style recursion only produces occasionally — we
+        // make it reliable.
+        if matches!(style, Style::Cascade) {
+            draw_cascade_arm(&mut scene, trunk_top_pos, &cfg, &palette, &mut rng, seed);
+        }
 
         scene
     }
@@ -268,15 +278,17 @@ impl RecursiveCfg {
                 theta_drift: 0.0,
             },
             Style::Cascade => RecursiveCfg {
+                // Main canopy behaves like Upright; the dramatic cascade
+                // comes from a hand-drawn "rebel arm" appended separately
+                // (see draw_cascade_arm in generate_recursive).
                 num_layers: 6,
                 initial_length: base_len,
                 length_scale: 0.78,
-                branch_angle: 27.0_f64.to_radians(),
-                angle_jitter: 10.0_f64.to_radians(),
+                branch_angle: 22.0_f64.to_radians(),
+                angle_jitter: 9.0_f64.to_radians(),
                 mean_children: 2.0,
                 initial_width: 2,
-                // Constant downward bias → deeper layers droop more.
-                theta_drift: 0.10,
+                theta_drift: 0.0,
             },
             Style::Windswept => RecursiveCfg {
                 num_layers: 6,
@@ -312,7 +324,7 @@ fn draw_branch_recursive(
 ) {
     if layer >= max_layers {
         // Terminal tip: smaller cluster (scale 0.55) so branches stay visible.
-        spawn_leaf_cluster_scaled(scene, pos, style_cfg, palette, rng, 0.55);
+        spawn_leaf_cluster_scaled(scene, pos, style_cfg, palette, rng, 0.85);
         return;
     }
 
@@ -382,6 +394,65 @@ fn sample_int_near(rng: &mut StdRng, mean: f64, lo: usize, hi: usize) -> usize {
     let u: f64 = (rng.random::<f64>() + rng.random::<f64>()) * 0.5; // 0..1, centered
     let v = mean + (u - 0.5) * 1.2; // jitter range ≈ ±0.6
     (v.round() as i64).clamp(lo as i64, hi as i64) as usize
+}
+
+/// Draw a single dramatic cascade arm — a long branch that emerges from
+/// the trunk top, sweeps down and to the right past the main canopy and
+/// the pot rim, with small leaf clusters trailing along its length.
+///
+/// This is what gives Cascade its visual signature. Pybonsai-style
+/// recursion produces a dramatic long branch only by accident (when angle
+/// jitter happens to push one path heavily one way); we draw it
+/// deliberately so the iconic element is always present.
+///
+/// The arm is a quadratic Bezier: starts at the trunk top, swings out
+/// horizontally, then arcs down past the pot. Three leaf clusters drop
+/// along the curve at evenly-spaced parameter values, plus a final
+/// cluster at the tip.
+fn draw_cascade_arm(
+    scene: &mut Scene,
+    trunk_top: Vec2,
+    style_cfg: &StyleConfig,
+    palette: &crate::color::Palette,
+    rng: &mut StdRng,
+    seed: u64,
+) {
+    let w = scene.width as f64;
+    let h = scene.height as f64;
+    let dir: f64 = if (seed >> 11) & 1 == 0 { 1.0 } else { -1.0 };
+
+    let p0 = trunk_top;
+    // Control: pulled out to the side
+    let p1 = Vec2::new(trunk_top.x + dir * w * 0.30, trunk_top.y + h * 0.10);
+    // End: down and out past the pot rim (clamped within scene)
+    let end_x = (trunk_top.x + dir * w * 0.35).clamp(2.0, w - 3.0);
+    let end_y = (h - 2.0).max(trunk_top.y + h * 0.30);
+    let p2 = Vec2::new(end_x, end_y);
+
+    // Sample the Bezier — 30 samples covering the curve.
+    let n = 30usize;
+    let mut prev = p0;
+    let branch_fg = palette.trunk_color(1);
+
+    for i in 1..=n {
+        let t = i as f64 / n as f64;
+        let one_t = 1.0 - t;
+        let pt = Vec2::new(
+            one_t * one_t * p0.x + 2.0 * one_t * t * p1.x + t * t * p2.x,
+            one_t * one_t * p0.y + 2.0 * one_t * t * p1.y + t * t * p2.y,
+        );
+        // Draw a thin segment (width 1) from prev to pt using the
+        // existing Bresenham primitive — softener_pct 30 % keeps it
+        // legible as a line.
+        draw_bresenham_recursive(scene, prev, pt, 1, false, 30, palette, seed);
+
+        // Sprinkle small leaf clusters at three points along the arm.
+        if matches!(i, 10 | 20 | 28) {
+            spawn_leaf_cluster_scaled(scene, pt, style_cfg, palette, rng, 0.45);
+        }
+        prev = pt;
+        let _ = branch_fg; // colour resolved inside draw_bresenham_recursive
+    }
 }
 
 /// Bresenham thick line for the recursive algorithm. Uses
