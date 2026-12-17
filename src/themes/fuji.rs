@@ -27,13 +27,8 @@ pub struct FujiTheme;
 // Chars used for the mountain body and the snow cap.
 const ROCK_CHARS: &[char] = &['#', '%', '@', '&'];
 const SNOW_CHARS: &[char] = &['\'', '`', '.', '^', '*'];
-const SKY_LEAVES: &[char] = &['.', '*', '+']; // for animated leaves trait
 
 impl Theme for FujiTheme {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
     fn name(&self) -> &str {
         "fuji"
     }
@@ -140,7 +135,7 @@ impl Theme for FujiTheme {
     }
 
     fn leaf_chars(&self) -> &'static [char] {
-        SKY_LEAVES
+        &[] // The snow and celestial disc stay fixed when growth finishes.
     }
 
     fn decoration(&self) -> Decoration {

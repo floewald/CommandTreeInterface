@@ -2,7 +2,7 @@
 name = "bonsai-cli"
 version = "0.1.0"
 edition = "2021"
-description = "Procedurally generated ASCII bonsai trees for your terminal"
+description = "Animated pixel art scenes for your terminal with an optional ASCII mode"
 authors = ["Florian Ewald"]
 license = "MIT"
 repository = "https://github.com/floewald/bonsai-cli"

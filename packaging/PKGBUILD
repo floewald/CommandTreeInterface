@@ -2,7 +2,7 @@
 pkgname=bonsai-cli
 pkgver=0.1.0
 pkgrel=1
-pkgdesc="Procedurally generated ASCII bonsai trees for your terminal"
+pkgdesc="Animated pixel art scenes for your terminal with an optional ASCII mode"
 arch=('x86_64' 'aarch64')
 url="https://github.com/floewald/bonsai-cli"
 license=('MIT')

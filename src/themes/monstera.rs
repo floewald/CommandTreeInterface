@@ -12,10 +12,6 @@ const LEAF_CHARS: &[char] = &['&', '#', '%', '@', '*'];
 pub struct MonsteraTheme;
 
 impl Theme for MonsteraTheme {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
     fn name(&self) -> &str {
         "monstera"
     }
@@ -116,7 +112,7 @@ impl Theme for MonsteraTheme {
 
             draw_petiole(&mut scene, stem_col_here, node_row, leaf_cx, stalk_fg);
 
-            let n_lobes = 2 + (i + seed as usize) % 2;
+            let n_lobes = 2 + (seed as usize).wrapping_add(i) % 2;
             draw_frontal_leaf(
                 &mut scene,
                 &LeafParams {
@@ -401,7 +397,7 @@ fn draw_frontal_leaf(scene: &mut Scene, p: &LeafParams<'_>, palette: &Palette) {
     // Per-leaf tilt: deterministic ±25° from leaf_idx + seed.
     // Wider range than before so the leaves are more visually distinct
     // and don't all read as parallel.
-    let angle_deg = (((leaf_idx as i64) + (seed as i64)).rem_euclid(51) - 25) as f64;
+    let angle_deg = ((seed as i64).wrapping_add(leaf_idx as i64).rem_euclid(51) - 25) as f64;
     let angle = angle_deg * PI / 180.0;
     let cos_a = angle.cos();
     let sin_a = angle.sin();

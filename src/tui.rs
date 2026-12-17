@@ -1,31 +1,22 @@
 use std::io::{self, Stdout};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ratatui::crossterm::{
-    event::{self, Event, KeyCode, KeyModifiers},
+    event::{self, Event, KeyCode, KeyEventKind, KeyModifiers},
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
 use ratatui::{backend::CrosstermBackend, Terminal};
 
-use crate::{
-    app::App,
-    cli::{Algorithm, Mode, Style},
-    theme::Theme,
-    ui,
-};
+use crate::{app::App, ui};
 
-const TICK_MS: u64 = 100;
+const TICK: Duration = Duration::from_millis(100);
 
-pub fn run(
-    seed: u64,
-    mode: Mode,
-    style: Style,
-    algorithm: Algorithm,
-    theme: Box<dyn Theme>,
-) -> Result<(), Box<dyn std::error::Error>> {
+pub fn run(mut app: App) -> Result<(), Box<dyn std::error::Error>> {
+    // Auto detection has already accounted for NO_COLOR. Explicit colour
+    // selections should also take effect in the crossterm backend.
+    ratatui::crossterm::style::force_color_output(app.depth != crate::color::ColorDepth::Off);
     let mut terminal = setup()?;
-    let mut app = App::new(seed, mode, style, algorithm, theme);
     let result = event_loop(&mut terminal, &mut app);
     teardown(terminal)?;
     result
@@ -35,17 +26,24 @@ fn event_loop(
     terminal: &mut Terminal<CrosstermBackend<Stdout>>,
     app: &mut App,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let mut next_tick = Instant::now() + TICK;
+    let mut redraw = true;
     loop {
-        terminal.draw(|frame| ui::draw(frame, app))?;
-
-        if event::poll(Duration::from_millis(TICK_MS))? {
+        if redraw {
+            terminal.draw(|frame| ui::draw(frame, app))?;
+            redraw = false;
+        }
+        if event::poll(next_tick.saturating_duration_since(Instant::now()))? {
             match event::read()? {
-                Event::Key(key) => {
+                Event::Key(key) if key.kind == KeyEventKind::Press => {
+                    redraw = true;
                     let ctrl_c = key.code == KeyCode::Char('c')
                         && key.modifiers.contains(KeyModifiers::CONTROL);
                     match key.code {
                         KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
                         _ if ctrl_c => return Ok(()),
+                        KeyCode::Char('p') => app.ascii = !app.ascii,
+                        KeyCode::Char('t') => app.cycle_theme(),
                         KeyCode::Char('r') => app.regenerate(),
                         KeyCode::Char('m') => app.cycle_mode(),
                         KeyCode::Char('v') => app.cycle_style(),
@@ -56,12 +54,15 @@ fn event_loop(
                         _ => {}
                     }
                 }
-                Event::Resize(..) => {}
+                Event::Resize(..) => redraw = true,
                 _ => {}
             }
         }
 
-        app.on_tick();
+        if Instant::now() >= next_tick {
+            redraw |= app.on_tick();
+            next_tick = Instant::now() + TICK;
+        }
     }
 }
 

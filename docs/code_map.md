@@ -6,19 +6,23 @@ For *why* the design is the way it is, see `technical.md`. For tuning numbers wi
 
 ---
 
-## the pipeline in one paragraph
+## the rendering pipeline
 
-CLI args → main builds a `Box<dyn Theme>` → either `tui::run` (animated loop) or `static_render::render` (one frame to stdout/file). Both ask the theme for a `Scene` (per-cell grid of chars + colors) plus a `Decoration` (pot art + ground rows). `ui.rs` (TUI) or `static_render.rs` (non-TUI) walks that data and produces ratatui spans or ANSI strings. Same theme, two renderers.
+`main.rs` builds an `App` from the seed and CLI options. Both the TUI and
+static exports call `render::lines` for the same styled rows. Static output
+uses the final growth step with the animation clock at zero.
 
 ```
-main.rs  →  theme: Box<dyn Theme>  →  tui or static_render
-                                       │
-                                       ├─ theme.generate(seed, w, h, mode, growth_step) → Scene
-                                       ├─ theme.decoration() → pot + ground art
-                                       └─ theme.ground_overlay(seed, mode, w) → autumn fallen leaves etc
+App → render::lines
+      ├─ pixel::lines → Canvas → pairs of RGB rows → ▀ spans
+      └─ ASCII → Scene + Decoration + ground_overlay → character spans
+                         ↓
+              ratatui TUI or static_render::render
 ```
 
----
+Pixel art is the default. Plain exports, disabled colour and `--ascii` select
+the ASCII renderer. Both renderers use `render::scene` for the bonsai and
+L-system tree geometry. Fuji and Monstera have dedicated pixel drawings.
 
 ## file by file
 
@@ -29,9 +33,10 @@ main.rs  →  theme: Box<dyn Theme>  →  tui or static_render
 | `main.rs` | CLI parse, random-when-omitted policy, dispatch to TUI or static path |
 | `cli.rs` | All flags (`Args`), enums (`Mode`, `Theme`, `Style`, `Algorithm`, `ColorMode`) |
 | `app.rs` | TUI state: seed, mode, style, algorithm, growth_step, animation phase. Key cycle methods (`cycle_mode`, `cycle_style`, `cycle_algorithm`, `regenerate`). |
-| `tui.rs` | Ratatui event loop. Maps keys (`r m v a g s ?`) to `App` methods. |
-| `ui.rs` | Builds ratatui spans from `Scene` + `Decoration`. The TUI's renderer. Algorithm dispatch for bonsai lives here. |
-| `static_render.rs` | Same as `ui.rs` but for `--static-mode` / `--export`. Builds an ANSI String instead of widgets. |
+| `tui.rs` | Ratatui event loop. Maps keys (`p t r m v a g s ?`) to `App` methods. |
+| `ui.rs` | Ratatui layout, info panel, help overlay and colour depth. |
+| `render.rs` | Renderer choice, style and algorithm dispatch, ASCII scene rows and decorations. |
+| `static_render.rs` | Encodes styled rows as ANSI or plain text for stdout and exports. |
 | `theme.rs` | `Theme` trait, `Scene`, `SceneCell`, `Layer` enum, `Decoration` struct, `GroundCell` type alias. |
 | `color.rs` | Palettes, ANSI escape helpers (`ansi_fg`, `ansi_reset`), color depth detection. |
 | `moon.rs` | Algorithmic moon-phase calculation for the info panel. |
@@ -39,6 +44,15 @@ main.rs  →  theme: Box<dyn Theme>  →  tui or static_render
 | `lsystem.rs` | Generic stochastic L-system implementation (used by `--theme tree` only). |
 | `turtle.rs` | Turtle interpreter for L-system output (used by `--theme tree` only). |
 | `sca.rs` | Space Colonization Algorithm + Catmull-Rom + curved trunk helpers. Used by SCA bonsai. |
+
+### pixel art (`src/pixel/`)
+
+| file | what it owns |
+|------|--------------|
+| `mod.rs` | RGB canvas with clipped drawing and half-block encoding. Canvas height is twice the terminal row count. |
+| `fuji.rs` | Sky, mountain, torii, layered hills and animated lake reflections. |
+| `plants.rs` | Night sky, sill, pots, shaded tree canopies and seasonal particles. |
+| `monstera.rs` | Arched stems and split leaves, growing from the pot rim. |
 
 ### themes (`src/themes/`)
 
@@ -58,8 +72,8 @@ main.rs  →  theme: Box<dyn Theme>  →  tui or static_render
 1. New file: `src/themes/yourtheme.rs` with a `pub struct YourTheme;` impl-ing `Theme`.
 2. Register in `src/themes/mod.rs`: add `pub mod yourtheme;` and `pub use yourtheme::YourTheme;`, then `r.register(Box::new(YourTheme))` inside `ThemeRegistry::default`.
 3. Add variant to `cli::Theme` enum in `src/cli.rs`.
-4. Add match arm in `src/main.rs` (theme construction block).
-5. Add a variant to the random theme list in `main.rs::random_theme`.
+4. Map the variant in `cli::Theme::definition` in `src/themes/mod.rs` and update `App::cycle_theme`. Random selection uses the CLI variants.
+5. Route the pixel scene in `src/pixel/mod.rs`. For a tree theme, reuse the pot and night sky in `plants.rs`.
 
 ### tweak a bonsai style (silhouette, angles, density)
 - SCA path: `src/themes/bonsai.rs` → `StyleConfig::for_style` (~line 158). All numbers per style live in one place.
@@ -80,10 +94,11 @@ main.rs  →  theme: Box<dyn Theme>  →  tui or static_render
 - The curve math is in `src/sca.rs` → `curved_trunk`.
 
 ### leaves are floating / not on the ground (autumn)
-- `BonsaiTheme::ground_overlay` in `src/themes/bonsai.rs`. Returns `Vec<GroundCell>` rendered by `ui.rs::ground_lines` / `static_render::render`.
+- For ASCII, check `BonsaiTheme::ground_overlay` in `src/themes/bonsai.rs` and `render::ground_lines`.
+- For pixels, check the last pass of `paint_plant` in `src/pixel/plants.rs`.
 
 ### static mode / export doesn't honour `--style` or `--algorithm`
-- The dispatch lives in `src/static_render.rs::build_scene`. If a future theme adds its own `generate_styled` variant, add a downcast there.
+- Check `render::scene` for the shared dispatch and `main::make_app` for the initial settings.
 
 ### add a CLI flag
 - `src/cli.rs` — add a field to `Args`.
@@ -98,7 +113,7 @@ main.rs  →  theme: Box<dyn Theme>  →  tui or static_render
 - Update `src/ui.rs::draw_help_overlay` so the help popup lists it.
 
 ### the help overlay
-- `src/ui.rs::draw_help_overlay`. Edit the `LINES` array.
+- `src/ui.rs::draw_help_overlay`. Edit the `controls` array.
 
 ---
 
@@ -114,15 +129,16 @@ main.rs  →  theme: Box<dyn Theme>  →  tui or static_render
 | Cascade arm | falls out of cascade attractor cluster | hand-drawn Bezier via `draw_cascade_arm` |
 | Trunk | Catmull-Rom over `curved_trunk` output | Same (shared codepath) |
 
-Both go through `Theme::decoration` for pot + ground, and through `ground_overlay` for autumn leaves.
+ASCII mode uses `Theme::decoration` for the pot and ground and `ground_overlay` for autumn leaves. Pixel mode shades the same branch and leaf layers in `pixel::plants`.
 
 ---
 
 ## tests — where to look when something breaks
 
 ```bash
-cargo test                          # all 170 tests
-cargo test --lib themes::bonsai     # just bonsai tests
+cargo test                          # all tests
+cargo test pixel::                  # pixel art and half-block encoding
+cargo test themes::bonsai     # just bonsai tests
 cargo test trunk_connects           # the "pipe test"
 cargo test recursive_crown          # the bounds test
 ```
@@ -144,7 +160,7 @@ If you change rendering and these fail, the user-facing fix usually went wrong.
 cargo build --release            # ~15s first time, <1s incremental
 cargo run -- --static-mode       # one frame to stdout
 cargo run -- --theme bonsai      # TUI
-cargo test                       # 170 tests, ~0.05s after first compile
-cargo clippy -- -D warnings      # must pass for CI
+cargo test                       # all tests
+cargo clippy --all-targets -- -D warnings      # must pass for CI
 cargo fmt --check                # must pass for CI
 ```

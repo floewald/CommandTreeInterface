@@ -1,26 +1,40 @@
-# terminal-cafe (tcafe)
+# terminal-cafe
 
-Cosy ASCII art scenes for your terminal — procedurally generated, seed-reproducible,
-and gently animated. A bonsai tree, a coffee mug, a bubble tea, a torii gate. Press
-`?` to see controls.
+Animated pixel art for your terminal. Grow a bonsai, watch the light ripple
+across the lake below Mount Fuji, or put a Monstera on the windowsill.
 
-> **Note:** the binary is currently named `bonsai-cli` while the rename to `tcafe`
-> is in progress (B-120).
-
----
+![Four terminal renders showing a flowering bonsai, Mount Fuji at sunset, a Monstera and an autumn tree](docs/pixel-preview.png)
 
 ## Quick start
 
-```bash
-cargo run
-```
-
-Or install from source:
+Run from the repository with Rust stable installed.
 
 ```bash
-cargo install --path .
-bonsai-cli          # will become: tcafe
+cargo run --release
 ```
+
+Press **t** for the next theme, **m** for another palette, **s** for a full
+view, **?** for the controls and current seed, and **q** to quit.
+
+To install the current binary locally, run `cargo install --path .`. The
+four scenes in the preview use these settings, in reading order.
+
+```bash
+bonsai-cli --theme bonsai --style wide --mode blossom --seed 42
+bonsai-cli --theme fuji --seed 42
+bonsai-cli --theme monstera --seed 11
+bonsai-cli --theme tree --mode autumn --seed 43
+```
+
+Each preview is a 100 × 28 terminal frame rendered with `--static-mode --color true`.
+Pixel art uses the foreground and background of the Unicode upper half-block
+(`▀`) to draw two pixels per character. An 80 × 24 terminal gives you an
+80 × 48 canvas with the info panel hidden. Use a monospace font with
+continuous block characters and a terminal with truecolour for the best result.
+
+Press **p** or start with `--ascii` for the original character art. Switching
+keeps the seed and settings. Each renderer composes the scene differently
+to suit its grid.
 
 ---
 
@@ -31,16 +45,18 @@ interactive controls below.
 
 | Theme | Description | Status |
 |-------|-------------|--------|
-| `bonsai` | Procedural ASCII bonsai tree, two algorithms (`sca` and `recursive`) | **Available** |
-| `tree` | Generic L-system stochastic tree (the original engine) | **Available** |
-| `monstera` | Tropical houseplant with large frontal leaves, aerial roots, curved stem | **Available** |
-| `fuji` | Mt Fuji landscape with vermillion torii foreground, mode-aware sky | **Available** |
+| `bonsai` | Procedural bonsai tree, two algorithms (`sca` and `recursive`) | **Available** |
+| `tree` | Stochastic L-system tree with seasonal foliage | **Available** |
+| `monstera` | Tropical houseplant with broad, split leaves | **Available** |
+| `fuji` | Mount Fuji, a vermilion torii gate and rippling reflections | **Available** |
 | `bubble-tea` | Tall glass, straw, floating tapioca pearls | Planned |
 | `gingerbread` | Gingerbread house | Planned |
 | `coffee` | Ceramic mug with rising steam animation | Planned |
 | `cake` | Birthday cake, candle flame blows in the breeze | Planned |
 
-If you run with **no arguments at all** (e.g. just `bonsai-cli`), the theme, style, and algorithm are chosen randomly from the available options (mode always defaults to standard). The moment you specify *any* of `--theme`, `--style`, or `--algorithm`, the remaining unspecified ones use static defaults (`bonsai`, `upright`, `sca`) instead of randomising. The random combo is reproducible via `--seed`.
+With `--theme`, `--style` and `--algorithm` all omitted, the seed picks a
+combination. Specifying any one of these flags sets the others to their
+defaults (`bonsai`, `upright`, `sca`). The palette defaults to `standard`.
 
 ---
 
@@ -48,15 +64,16 @@ If you run with **no arguments at all** (e.g. just `bonsai-cli`), the theme, sty
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--theme <THEME>` | random when no flags set, else `bonsai` | Visual theme — see table above |
+| `--theme <THEME>` | random when all three omitted, else `bonsai` | Visual theme — see table above |
 | `--mode <MODE>` | `standard` | Colour palette — see [Modes](#modes) |
-| `--style <STYLE>` | random when no flags set, else `upright` | Tree silhouette (bonsai / tree only) |
-| `--algorithm <ALGO>` | random when no flags set, else `sca` | Bonsai growth algorithm: `sca` or `recursive` (pybonsai-style) |
-| `--seed <u64>` | current time | Reproducible output — same seed, same scene |
+| `--style <STYLE>` | random when all three omitted, else `upright` | Tree silhouette (bonsai / tree only) |
+| `--algorithm <ALGO>` | random when all three omitted, else `sca` | Choose `sca` or `recursive` for bonsai growth |
+| `--seed <u64>` | current time | Reproduce a scene at the same size and settings |
+| `--ascii` | off | Use the original character art instead of pixel art |
 | `--static-mode` | off | Print one frame to stdout, no TUI, no animation |
 | `--color <DEPTH>` | `auto` | Colour depth override — see [Colour depth](#colour-depth) |
-| `--export <FILE>` | — | Write plain ASCII (no colour) to file and exit |
-| `--export-ansi <FILE>` | — | Write ANSI-coloured output to file and exit |
+| `--export <FILE>` | — | Write the original plain-text art to a file and exit |
+| `--export-ansi <FILE>` | — | Save the selected renderer’s coloured output and exit |
 | `--help` | — | Print help |
 | `--version` | — | Print version |
 
@@ -68,13 +85,14 @@ Select with `--mode <name>` or cycle live with `m` in the TUI.
 
 | Mode | Palette | Notes |
 |------|---------|-------|
-| `standard` | Multi-tone greens, golden trunk | Default |
-| `blossom` | Hot pink, deep pink, lavender | Sakura / spring |
-| `autumn` | Crimson, orange, gold, brown | Warm thinning canopy |
-| `winter` | Powder blue, ice white, grey trunk | Bare, frosted |
+| `standard` | Multi-tone greens, warm bark | Default |
+| `blossom` | Pink and rose | Drifting petals in pixel tree scenes |
+| `autumn` | Crimson, orange, gold, brown | Falling leaves in pixel tree scenes |
+| `winter` | Powder blue and ice white | Frosted foliage and snow in pixel tree scenes |
 | `season` | Auto | Picks based on current calendar month |
 
-`season` mapping (northern hemisphere):
+`season` follows the northern hemisphere calendar.
+
 - March–May → blossom
 - June–August → standard
 - September–November → autumn
@@ -90,12 +108,12 @@ Select with `--style <name>` or cycle live with `v` in the TUI. Applies to `--th
 |-------|-----------|
 | `upright` | Tall, classic formal upright |
 | `wide` | Short, broad spreading canopy |
-| `cascade` | Trunk leans past the pot; recursive algorithm adds a dramatic sweeping arm |
+| `cascade` | Cascading branches with a sweeping arm in recursive mode |
 | `windswept` | Swept asymmetrically to one side |
 
 ## Bonsai algorithms
 
-`--theme bonsai` supports two underlying generation algorithms:
+Choose a growth algorithm with `--theme bonsai --algorithm <name>`.
 
 | Algorithm | What it does |
 |-----------|--------------|
@@ -112,80 +130,75 @@ Press `?` inside the app to show the overlay.
 
 | Key | Action |
 |-----|--------|
+| `t` | Next theme, keeping the seed and palette |
+| `p` | Switch between pixel art and ASCII |
 | `r` | New scene — picks a fresh random seed and replays growth |
 | `m` | Cycle colour mode (Standard → Blossom → Autumn → Winter → Season) |
 | `v` | Cycle tree style (bonsai/tree — Upright → Wide → Cascade → Windswept) |
 | `a` | Cycle bonsai algorithm (SCA → Recursive) |
 | `g` | Replay the growth animation from the beginning |
 | `s` | Toggle the info panel |
-| `?` | Toggle this help overlay |
+| `?` | Show controls and the flags to recreate the scene |
 | `q` / `Esc` / `Ctrl+C` | Quit |
 
 ---
 
 ## Colour depth
 
-`--color auto` detects from `$COLORTERM` / `$TERM` environment variables.
+`--color auto` checks `COLORTERM`, `TERM_PROGRAM` and `TERM`. A nonempty
+`NO_COLOR` selects plain text in auto mode. Explicit colour choices override it.
 
 | Value | Effect |
 |-------|--------|
 | `auto` | Detect from environment |
-| `true` | Force 24-bit truecolor |
+| `true` | Force 24-bit truecolour |
 | `256` | Force xterm 256-colour |
 | `16` | 16-colour fallback |
-| `none` | Plain ASCII — no colour codes at all |
+| `none` | Plain character art without colour |
 
 ---
 
 ## Static mode and export
 
 ```bash
-bonsai-cli --static-mode --seed 42 --mode autumn
-bonsai-cli --static-mode --color none          # plain ASCII, no escape codes
-bonsai-cli --theme monstera                    # tropical houseplant scene
-bonsai-cli --theme bonsai --style wide         # broad spreading bonsai
-bonsai-cli --export tree.txt                   # write plain ASCII to file
-bonsai-cli --export-ansi tree.ans              # write ANSI-coloured to file
-bonsai-cli --seed 42 --mode blossom --export spring.txt
+bonsai-cli --theme fuji --seed 42 --static-mode
+bonsai-cli --theme bonsai --seed 42 --ascii --static-mode
+bonsai-cli --theme fuji --seed 42 --export-ansi fuji.ans
+bonsai-cli --theme bonsai --seed 42 --export tree.txt
 ```
 
----
+`--export-ansi` defaults to truecolour. Pass `--color 256` or `--color 16`
+for a smaller palette. `--export` and `--color none` always use character
+art because the half-blocks need colour to show detail.
 
-## Reproducible scenes
-
-Every scene is fully determined by its seed:
-
-```bash
-bonsai-cli --seed 1234567890
-bonsai-cli --seed 1234567890 --mode blossom   # same shape, different colours
-```
+To revisit a scene, press `?` and reuse the flags shown below the controls.
+Keep the same terminal dimensions and info panel setting. For a fixed palette
+across months, use a named mode instead of `season`.
 
 ---
 
 ## Building from source
 
-Requires Rust stable (see `rust-toolchain.toml`):
+The project uses Rust stable, as specified in `rust-toolchain.toml`.
 
 ```bash
-git clone <repo>
-cd terminal-cafe        # currently: CommandTreeInterface
+git clone https://github.com/floewald/CommandTreeInterface.git
+cd CommandTreeInterface
 cargo build --release
 ./target/release/bonsai-cli
 ```
 
-Run the test suite:
+The following checks cover tests, linting and formatting.
 
 ```bash
 cargo test
-cargo clippy -- -D warnings
+cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
 ---
 
 ## For developers
-
-If you're going to edit the code, start here:
 
 - **[`docs/code_map.md`](docs/code_map.md)** — file-by-file overview and "where do I edit when I want to change X" lookup. Read this first.
 - **[`docs/bonsai_tuning.md`](docs/bonsai_tuning.md)** — every per-style knob in the bonsai renderer, with typical ranges and "common adjustments" recipes.

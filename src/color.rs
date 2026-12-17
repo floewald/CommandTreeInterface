@@ -1,3 +1,6 @@
+use crate::cli::{ColorMode, Mode};
+use ratatui::style::Color;
+
 pub fn ansi_fg(r: u8, g: u8, b: u8) -> String {
     format!("\x1b[38;2;{};{};{}m", r, g, b)
 }
@@ -6,15 +9,49 @@ pub fn ansi_reset() -> &'static str {
     "\x1b[0m"
 }
 
-#[derive(Debug, PartialEq, Clone)]
+#[derive(Debug, PartialEq, Clone, Copy)]
 pub enum ColorDepth {
     True,
     C256,
+    C16,
     Off,
+}
+
+impl From<ColorMode> for ColorDepth {
+    fn from(mode: ColorMode) -> Self {
+        match mode {
+            ColorMode::Auto => detect_color_depth(),
+            ColorMode::True => Self::True,
+            ColorMode::C256 => Self::C256,
+            ColorMode::C16 => Self::C16,
+            ColorMode::Off => Self::Off,
+        }
+    }
+}
+
+impl ColorDepth {
+    pub fn map_color(self, color: Color) -> Color {
+        match color {
+            Color::Rgb(r, g, b) => self.terminal_color((r, g, b)),
+            _ => color,
+        }
+    }
+
+    pub fn terminal_color(self, rgb: (u8, u8, u8)) -> Color {
+        match self {
+            Self::True => Color::Rgb(rgb.0, rgb.1, rgb.2),
+            Self::C256 => Color::Indexed(nearest_xterm(rgb)),
+            Self::C16 => Color::Indexed(nearest_ansi(rgb)),
+            Self::Off => Color::Reset,
+        }
+    }
 }
 
 /// Detect truecolor support from environment. Falls back to C256 for unknown terminals.
 pub fn detect_color_depth() -> ColorDepth {
+    if std::env::var_os("NO_COLOR").is_some_and(|s| !s.is_empty()) {
+        return ColorDepth::Off;
+    }
     match std::env::var("COLORTERM").as_deref() {
         Ok("truecolor") | Ok("24bit") => return ColorDepth::True,
         _ => {}
@@ -31,8 +68,6 @@ pub fn detect_color_depth() -> ColorDepth {
 }
 
 /// Map an RGB triple to the nearest xterm 256-color cube index (16–231).
-/// Wired into rendering in Iter 3 when ratatui replaces raw ANSI output.
-#[allow(dead_code)]
 pub fn rgb_to_256(r: u8, g: u8, b: u8) -> u8 {
     fn to_6(c: u8) -> u8 {
         match c {
@@ -45,6 +80,57 @@ pub fn rgb_to_256(r: u8, g: u8, b: u8) -> u8 {
         }
     }
     16 + 36 * to_6(r) + 6 * to_6(g) + to_6(b)
+}
+
+fn distance_squared(a: (u8, u8, u8), b: (u8, u8, u8)) -> u32 {
+    u32::from(a.0.abs_diff(b.0)).pow(2)
+        + u32::from(a.1.abs_diff(b.1)).pow(2)
+        + u32::from(a.2.abs_diff(b.2)).pow(2)
+}
+
+/// Compare the closest cube entry with the closest of xterm's 24 grays.
+/// Indices 0–15 are user-configurable, so prefer the fixed palette here.
+fn nearest_xterm(rgb: (u8, u8, u8)) -> u8 {
+    const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+    let (r, g, b) = rgb;
+    let index = rgb_to_256(r, g, b);
+    let n = usize::from(index - 16);
+    let cube = (LEVELS[n / 36], LEVELS[n / 6 % 6], LEVELS[n % 6]);
+
+    // Grays run from 8 to 238 in steps of 10. Round the channel mean.
+    let mean = ((u16::from(r) + u16::from(g) + u16::from(b)) / 3) as u8;
+    let step = ((mean.saturating_sub(8) + 5) / 10).min(23);
+    let gray = 8 + 10 * step;
+    if distance_squared(rgb, (gray, gray, gray)) < distance_squared(rgb, cube) {
+        232 + step
+    } else {
+        index
+    }
+}
+
+fn nearest_ansi(rgb: (u8, u8, u8)) -> u8 {
+    // Reference colors for the normal and bright ANSI slots.
+    const ANSI: [(u8, u8, u8); 16] = [
+        (0, 0, 0),
+        (128, 0, 0),
+        (0, 128, 0),
+        (128, 128, 0),
+        (0, 0, 128),
+        (128, 0, 128),
+        (0, 128, 128),
+        (192, 192, 192),
+        (128, 128, 128),
+        (255, 0, 0),
+        (0, 255, 0),
+        (255, 255, 0),
+        (0, 0, 255),
+        (255, 0, 255),
+        (0, 255, 255),
+        (255, 255, 255),
+    ];
+    (0..16)
+        .min_by_key(|&i| distance_squared(rgb, ANSI[i]))
+        .unwrap() as u8
 }
 
 pub struct Palette {
@@ -97,11 +183,11 @@ impl Palette {
 
     /// Select palette based on northern hemisphere month (1–12).
     pub fn for_month(month: u8) -> Self {
-        match month {
-            3..=5 => Self::blossom(),
-            6..=8 => Self::standard(),
-            9..=11 => Self::autumn(),
-            _ => Self::winter(),
+        match Mode::for_month(month) {
+            Mode::Blossom => Self::blossom(),
+            Mode::Autumn => Self::autumn(),
+            Mode::Winter => Self::winter(),
+            _ => Self::standard(),
         }
     }
 
@@ -117,6 +203,38 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_color_modes_resolve_to_distinct_depths() {
+        assert_eq!(ColorDepth::from(ColorMode::Auto), detect_color_depth());
+        assert_eq!(ColorDepth::from(ColorMode::True), ColorDepth::True);
+        assert_eq!(ColorDepth::from(ColorMode::C256), ColorDepth::C256);
+        assert_eq!(ColorDepth::from(ColorMode::C16), ColorDepth::C16);
+        assert_eq!(ColorDepth::from(ColorMode::Off), ColorDepth::Off);
+    }
+
+    #[test]
+    fn terminal_color_respects_depth() {
+        let rgb = (251, 3, 10);
+        assert_eq!(ColorDepth::True.terminal_color(rgb), Color::Rgb(251, 3, 10));
+        assert_eq!(ColorDepth::C256.terminal_color(rgb), Color::Indexed(196));
+        assert_eq!(ColorDepth::C16.terminal_color(rgb), Color::Indexed(9));
+        assert_eq!(
+            ColorDepth::C16.terminal_color((1, 120, 4)),
+            Color::Indexed(2)
+        );
+        assert_eq!(ColorDepth::Off.terminal_color(rgb), Color::Reset);
+    }
+
+    #[test]
+    fn xterm_compares_cube_and_grayscale_for_each_color() {
+        assert_eq!(nearest_xterm((0, 0, 0)), 16);
+        assert_eq!(nearest_xterm((8, 8, 8)), 232);
+        assert_eq!(nearest_xterm((95, 95, 95)), 59);
+        assert_eq!(nearest_xterm((125, 128, 131)), 244);
+        assert_eq!(nearest_xterm((240, 240, 240)), 255);
+        assert_eq!(nearest_xterm((255, 255, 255)), 231);
+    }
 
     #[test]
     fn ansi_fg_produces_correct_escape_sequence() {

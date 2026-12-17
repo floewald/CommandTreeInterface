@@ -8,7 +8,7 @@ use crate::sca::{
     leaf_indices, sca_rng, subtree_sizes, Node, ScaParams, Vec2,
 };
 use crate::theme::{Decoration, GroundCell, Layer, Scene, SceneCell, Theme};
-use crate::tree::{day_of_year_today, palette_for_mode, LEAF_CHARS};
+use crate::tree::{day_of_year_today, palette_for_mode};
 use crate::turtle::{Grid, TurtleConfig};
 
 pub struct BonsaiTheme;
@@ -18,9 +18,6 @@ pub struct BonsaiTheme;
 // ===========================================================================
 
 impl Theme for BonsaiTheme {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
     fn name(&self) -> &str {
         "bonsai"
     }
@@ -46,7 +43,7 @@ impl Theme for BonsaiTheme {
         Scene::new(1, 1)
     }
     fn leaf_chars(&self) -> &'static [char] {
-        LEAF_CHARS
+        BONSAI_LEAF_CHARS
     }
 
     fn decoration(&self) -> Decoration {
@@ -567,10 +564,15 @@ impl StyleConfig {
         // Canopy reaches from ~25% height (top) to ~70% height (bottom of canopy)
         let canopy_cy = h as f64 * 0.40;
 
+        // The lowest canopy points sit up to 10% of the height above
+        // the trunk, plus the gap between samples. A fixed ten-cell reach
+        // can leave the entire canopy out of range on a tall pixel canvas.
+        let influence_radius = 10.0_f64.max(h as f64 * 0.23);
+
         match style {
             Style::Upright => StyleConfig {
                 sca: ScaParams {
-                    influence_radius: 10.0,
+                    influence_radius,
                     kill_distance: 2.5,
                     growth_step: 1.6,
                     gravity: 0.05,
@@ -598,7 +600,7 @@ impl StyleConfig {
             },
             Style::Wide => StyleConfig {
                 sca: ScaParams {
-                    influence_radius: 10.0,
+                    influence_radius,
                     kill_distance: 2.5,
                     growth_step: 1.6,
                     gravity: 0.10,
@@ -625,7 +627,7 @@ impl StyleConfig {
             },
             Style::Cascade => StyleConfig {
                 sca: ScaParams {
-                    influence_radius: 10.0,
+                    influence_radius,
                     kill_distance: 2.5,
                     growth_step: 1.6,
                     gravity: 0.20,
@@ -660,7 +662,7 @@ impl StyleConfig {
             },
             Style::Windswept => StyleConfig {
                 sca: ScaParams {
-                    influence_radius: 10.0,
+                    influence_radius,
                     kill_distance: 2.5,
                     growth_step: 1.6,
                     gravity: 0.08,
@@ -1188,6 +1190,25 @@ mod tests {
             .map(|c| c.as_ref().map(|s| s.ch))
             .collect();
         assert_ne!(ca, cb);
+    }
+
+    #[test]
+    fn wide_bonsai_reaches_its_canopy_on_tall_pixel_canvases() {
+        for height in [60, 74, 100] {
+            for seed in [7, 23, 42] {
+                let scene =
+                    BonsaiTheme.generate_styled(seed, 120, height, &Mode::Standard, 4, Style::Wide);
+                let crown = &scene.cells[..height / 2];
+                assert!(
+                    crown
+                        .iter()
+                        .flatten()
+                        .flatten()
+                        .any(|cell| cell.layer == Layer::Leaf),
+                    "no crown for seed {seed} at height {height}"
+                );
+            }
+        }
     }
 
     #[test]

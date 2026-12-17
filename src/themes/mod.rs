@@ -12,6 +12,17 @@ use std::collections::HashMap;
 
 use crate::theme::Theme;
 
+impl crate::cli::Theme {
+    pub fn definition(self) -> &'static dyn Theme {
+        match self {
+            Self::Bonsai => &BonsaiTheme,
+            Self::Fuji => &FujiTheme,
+            Self::Monstera => &MonsteraTheme,
+            Self::Tree => &TreeTheme,
+        }
+    }
+}
+
 pub struct ThemeRegistry {
     themes: HashMap<String, Box<dyn Theme>>,
 }

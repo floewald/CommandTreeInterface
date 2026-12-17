@@ -3,21 +3,25 @@ use clap::{Parser, ValueEnum};
 #[derive(Parser, Debug)]
 #[command(
     name = "bonsai-cli",
-    about = "Procedurally generated ASCII bonsai trees for your terminal",
+    about = "Animated pixel art scenes for your terminal",
     version
 )]
 pub struct Args {
-    /// Colour palette / season. If omitted, a random mode is picked.
+    /// Colour palette or season (default: standard).
     #[arg(long, value_enum)]
     pub mode: Option<Mode>,
 
-    #[arg(long, help = "Seed for reproducible tree generation")]
+    #[arg(long, help = "Seed for reproducible scenes")]
     pub seed: Option<u64>,
 
     #[arg(long, help = "Render static final state, no animation")]
     pub static_mode: bool,
 
-    /// Scene theme. If omitted, a random theme is picked.
+    /// Use the original ASCII renderer (toggle with p).
+    #[arg(long)]
+    pub ascii: bool,
+
+    /// Scene theme. Random when theme, style and algorithm are all omitted.
     #[arg(long, value_enum)]
     pub theme: Option<Theme>,
 
@@ -29,17 +33,21 @@ pub struct Args {
     )]
     pub color: ColorMode,
 
-    #[arg(long, value_name = "FILE", help = "Export plain ASCII to file")]
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "Export plain text, always in ASCII mode"
+    )]
     pub export: Option<std::path::PathBuf>,
 
     #[arg(long, value_name = "FILE", help = "Export ANSI-colored output to file")]
     pub export_ansi: Option<std::path::PathBuf>,
 
-    /// Bonsai silhouette style. If omitted, a random style is picked.
+    /// Bonsai silhouette style.
     #[arg(long, value_enum, help = "Bonsai silhouette style")]
     pub style: Option<Style>,
 
-    /// Bonsai growth algorithm. If omitted, a random algorithm is picked.
+    /// Bonsai growth algorithm.
     #[arg(long, value_enum, help = "Bonsai growth algorithm: sca | recursive")]
     pub algorithm: Option<Algorithm>,
 }
@@ -64,7 +72,7 @@ pub enum Style {
     Windswept,
 }
 
-#[derive(ValueEnum, Debug, Clone, PartialEq)]
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq)]
 pub enum Mode {
     Standard,
     Blossom,
@@ -73,7 +81,25 @@ pub enum Mode {
     Season,
 }
 
-#[derive(ValueEnum, Debug, Clone, PartialEq)]
+impl Mode {
+    pub fn resolved(self) -> Self {
+        match self {
+            Self::Season => Self::for_month(crate::tree::day_and_month_today().1 as u8),
+            other => other,
+        }
+    }
+
+    pub fn for_month(month: u8) -> Self {
+        match month {
+            3..=5 => Self::Blossom,
+            6..=8 => Self::Standard,
+            9..=11 => Self::Autumn,
+            _ => Self::Winter,
+        }
+    }
+}
+
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq)]
 pub enum Theme {
     Bonsai,
     Fuji,
@@ -81,7 +107,7 @@ pub enum Theme {
     Tree,
 }
 
-#[derive(ValueEnum, Debug, Clone, PartialEq)]
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq)]
 pub enum ColorMode {
     Auto,
     True,
@@ -103,15 +129,14 @@ mod tests {
     }
 
     #[test]
-    fn no_args_means_random_mode_theme_style_algorithm() {
-        // None of mode/theme/style/algorithm have a fixed default any more —
-        // omitting them at the CLI now signals "pick randomly in main".
+    fn no_args_leaves_scene_selection_to_main() {
         let args = parse(&[]);
         assert!(args.mode.is_none());
         assert!(args.theme.is_none());
         assert!(args.style.is_none());
         assert!(args.algorithm.is_none());
         assert!(!args.static_mode);
+        assert!(!args.ascii);
         assert!(args.seed.is_none());
     }
 

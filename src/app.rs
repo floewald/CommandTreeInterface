@@ -1,7 +1,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::cli::{Algorithm, Mode, Style};
-use crate::theme::Theme;
+use crate::cli::{Algorithm, Mode, Style, Theme};
+use crate::color::ColorDepth;
 
 pub const MAX_ITER: usize = 5;
 const GROWTH_TICKS_PER_STEP: u64 = 5;
@@ -17,7 +17,9 @@ pub struct App {
     pub mode: Mode,
     pub style: Style,
     pub algorithm: Algorithm,
-    pub theme: Box<dyn Theme>,
+    pub theme: Theme,
+    pub ascii: bool,
+    pub depth: ColorDepth,
     pub tick: u64,
     pub growth_step: usize,
     pub phase: AnimPhase,
@@ -26,19 +28,15 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(
-        seed: u64,
-        mode: Mode,
-        style: Style,
-        algorithm: Algorithm,
-        theme: Box<dyn Theme>,
-    ) -> Self {
+    pub fn new(seed: u64, mode: Mode, style: Style, algorithm: Algorithm, theme: Theme) -> Self {
         Self {
             seed,
             mode,
             style,
             algorithm,
             theme,
+            ascii: false,
+            depth: ColorDepth::True,
             tick: 0,
             growth_step: 0,
             phase: AnimPhase::Growing,
@@ -47,15 +45,18 @@ impl App {
         }
     }
 
-    pub fn on_tick(&mut self) {
+    /// Only the lake ripples need a fresh frame every tick.
+    pub fn on_tick(&mut self) -> bool {
         self.tick = self.tick.wrapping_add(1);
-        if self.phase == AnimPhase::Growing && self.tick.is_multiple_of(GROWTH_TICKS_PER_STEP) {
+        let advance = self.tick.is_multiple_of(GROWTH_TICKS_PER_STEP);
+        if self.phase == AnimPhase::Growing && advance {
             if self.growth_step + 1 < MAX_ITER {
                 self.growth_step += 1;
             } else {
                 self.phase = AnimPhase::Idle;
             }
         }
+        advance || (self.uses_pixels() && self.theme == Theme::Fuji)
     }
 
     pub fn regenerate(&mut self) {
@@ -64,12 +65,23 @@ impl App {
             .unwrap_or_default()
             .as_nanos() as u64;
         self.seed = new_seed;
-        self.growth_step = 0;
-        self.phase = AnimPhase::Growing;
-        self.tick = 0;
+        self.replay_growth();
+    }
+
+    pub fn cycle_theme(&mut self) {
+        self.theme = match self.theme {
+            Theme::Bonsai => Theme::Fuji,
+            Theme::Fuji => Theme::Monstera,
+            Theme::Monstera => Theme::Tree,
+            Theme::Tree => Theme::Bonsai,
+        };
+        self.replay_growth();
     }
 
     pub fn cycle_style(&mut self) {
+        if !matches!(self.theme, Theme::Bonsai | Theme::Tree) {
+            return;
+        }
         self.style = match self.style {
             Style::Upright => Style::Wide,
             Style::Wide => Style::Cascade,
@@ -81,6 +93,9 @@ impl App {
     /// Toggle between the SCA growth algorithm and the recursive (pybonsai-style)
     /// algorithm. Only the bonsai theme reacts to this; other themes ignore it.
     pub fn cycle_algorithm(&mut self) {
+        if self.theme != Theme::Bonsai {
+            return;
+        }
         self.algorithm = match self.algorithm {
             Algorithm::Sca => Algorithm::Recursive,
             Algorithm::Recursive => Algorithm::Sca,
@@ -105,6 +120,10 @@ impl App {
         self.tick = 0;
     }
 
+    pub fn uses_pixels(&self) -> bool {
+        !self.ascii && self.depth != ColorDepth::Off
+    }
+
     pub fn is_idle(&self) -> bool {
         self.phase == AnimPhase::Idle
     }
@@ -113,7 +132,6 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::themes::BonsaiTheme;
 
     fn make_app() -> App {
         App::new(
@@ -121,7 +139,7 @@ mod tests {
             Mode::Standard,
             Style::Upright,
             Algorithm::Sca,
-            Box::new(BonsaiTheme),
+            Theme::Bonsai,
         )
     }
 
@@ -197,6 +215,28 @@ mod tests {
         assert_ne!(app.seed, original_seed);
         assert_eq!(app.phase, AnimPhase::Growing);
         assert_eq!(app.growth_step, 0);
+    }
+
+    #[test]
+    fn theme_cycle_keeps_the_selected_settings_and_replays_growth() {
+        let mut app = make_app();
+        app.cycle_style();
+        app.cycle_algorithm();
+        app.cycle_mode();
+        for next in [Theme::Fuji, Theme::Monstera, Theme::Tree, Theme::Bonsai] {
+            for _ in 0..30 {
+                app.on_tick();
+            }
+            app.cycle_theme();
+            assert_eq!(app.theme, next);
+            assert!(app.uses_pixels());
+            assert_eq!(app.seed, 42);
+            assert_eq!(app.mode, Mode::Blossom);
+            assert_eq!(app.style, Style::Wide);
+            assert_eq!(app.algorithm, Algorithm::Recursive);
+            assert_eq!(app.growth_step, 0);
+            assert_eq!(app.tick, 0);
+        }
     }
 
     #[test]

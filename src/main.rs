@@ -3,6 +3,8 @@ mod cli;
 mod color;
 mod lsystem;
 mod moon;
+mod pixel;
+mod render;
 mod sca;
 mod static_render;
 mod theme;
@@ -12,7 +14,7 @@ mod tui;
 mod turtle;
 mod ui;
 
-use clap::Parser;
+use clap::{Parser, ValueEnum};
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -20,6 +22,30 @@ use std::time::{SystemTime, UNIX_EPOCH};
 fn main() {
     let args = cli::Args::parse();
 
+    let mut app = make_app(&args);
+    let path = args.export.or(args.export_ansi);
+    if args.static_mode || path.is_some() {
+        let (width, height) = crossterm::terminal::size().unwrap_or((80, 24));
+        app.growth_step = app::MAX_ITER - 1;
+        let content = static_render::render(&app, width.into(), height.into());
+        if let Some(path) = path {
+            if let Err(e) = std::fs::write(&path, content) {
+                eprintln!("bonsai-cli: cannot write {}: {e}", path.display());
+                std::process::exit(1);
+            }
+        } else {
+            print!("{content}");
+        }
+        return;
+    }
+
+    if let Err(e) = tui::run(app) {
+        eprintln!("bonsai-cli: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn make_app(args: &cli::Args) -> app::App {
     let seed = args.seed.unwrap_or_else(|| {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -39,9 +65,9 @@ fn main() {
     let (theme_kind, style, algorithm) = if none_specified {
         let mut combo_rng = StdRng::seed_from_u64(seed.wrapping_add(0xC0_FFEE));
         (
-            random_theme(&mut combo_rng),
-            random_style(&mut combo_rng),
-            random_algorithm(&mut combo_rng),
+            random_option(&mut combo_rng),
+            random_option(&mut combo_rng),
+            random_option(&mut combo_rng),
         )
     } else {
         (
@@ -51,113 +77,60 @@ fn main() {
         )
     };
 
-    let theme: Box<dyn theme::Theme> = match theme_kind {
-        cli::Theme::Bonsai => Box::new(themes::BonsaiTheme),
-        cli::Theme::Fuji => Box::new(themes::FujiTheme),
-        cli::Theme::Monstera => Box::new(themes::MonsteraTheme),
-        cli::Theme::Tree => Box::new(themes::TreeTheme),
+    let mut app = app::App::new(seed, mode, style, algorithm, theme_kind);
+    app.ascii = args.ascii;
+    app.depth = match args.color {
+        _ if args.export.is_some() => color::ColorDepth::Off,
+        cli::ColorMode::Auto if args.export_ansi.is_some() => color::ColorDepth::True,
+        mode => mode.into(),
     };
-
-    // Static / export modes: route through static_render which respects
-    // --theme / --style / --algorithm (the old tree::render path ignored them).
-    if let Some(path) = args.export {
-        let (w, h) = crossterm::terminal::size().unwrap_or((80, 24));
-        let content = static_render::render(
-            &*theme,
-            w as usize,
-            h as usize,
-            seed,
-            &mode,
-            style,
-            algorithm,
-            color::ColorDepth::Off,
-        );
-        if let Err(e) = std::fs::write(&path, content) {
-            eprintln!("bonsai-cli: cannot write {}: {e}", path.display());
-            std::process::exit(1);
-        }
-        return;
-    }
-
-    if let Some(path) = args.export_ansi {
-        let (w, h) = crossterm::terminal::size().unwrap_or((80, 24));
-        let content = static_render::render(
-            &*theme,
-            w as usize,
-            h as usize,
-            seed,
-            &mode,
-            style,
-            algorithm,
-            color::ColorDepth::True,
-        );
-        if let Err(e) = std::fs::write(&path, content) {
-            eprintln!("bonsai-cli: cannot write {}: {e}", path.display());
-            std::process::exit(1);
-        }
-        return;
-    }
-
-    if args.static_mode {
-        let (width, height) = crossterm::terminal::size().unwrap_or((80, 24));
-        let depth = match args.color {
-            cli::ColorMode::Auto => color::detect_color_depth(),
-            cli::ColorMode::True => color::ColorDepth::True,
-            cli::ColorMode::C256 => color::ColorDepth::C256,
-            cli::ColorMode::C16 => color::ColorDepth::C256,
-            cli::ColorMode::Off => color::ColorDepth::Off,
-        };
-        print!(
-            "{}",
-            static_render::render(
-                &*theme,
-                width as usize,
-                height as usize,
-                seed,
-                &mode,
-                style,
-                algorithm,
-                depth,
-            )
-        );
-        return;
-    }
-
-    if let Err(e) = tui::run(seed, mode, style, algorithm, theme) {
-        eprintln!("bonsai-cli: {e}");
-        std::process::exit(1);
-    }
+    app
 }
 
-fn random_theme(rng: &mut StdRng) -> cli::Theme {
-    const OPTS: [cli::Theme; 4] = [
-        cli::Theme::Bonsai,
-        cli::Theme::Fuji,
-        cli::Theme::Monstera,
-        cli::Theme::Tree,
-    ];
-    OPTS[rng.random_range(0..OPTS.len())].clone()
-}
-
-fn random_style(rng: &mut StdRng) -> cli::Style {
-    const OPTS: [cli::Style; 4] = [
-        cli::Style::Upright,
-        cli::Style::Wide,
-        cli::Style::Cascade,
-        cli::Style::Windswept,
-    ];
-    OPTS[rng.random_range(0..OPTS.len())]
-}
-
-fn random_algorithm(rng: &mut StdRng) -> cli::Algorithm {
-    const OPTS: [cli::Algorithm; 2] = [cli::Algorithm::Sca, cli::Algorithm::Recursive];
-    OPTS[rng.random_range(0..OPTS.len())]
+fn random_option<T: ValueEnum + Copy>(rng: &mut StdRng) -> T {
+    let choices = T::value_variants();
+    choices[rng.random_range(0..choices.len())]
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use color::ColorDepth;
+
     #[test]
-    fn scaffold_compiles() {
-        assert_eq!(2 + 2, 4);
+    fn pixel_art_is_the_default_and_ascii_keeps_the_seeded_selection() {
+        let ascii = make_app(&cli::Args::parse_from([
+            "bonsai-cli",
+            "--seed",
+            "42",
+            "--ascii",
+            "--color",
+            "true",
+        ]));
+        let pixel = make_app(&cli::Args::parse_from([
+            "bonsai-cli",
+            "--seed",
+            "42",
+            "--color",
+            "true",
+        ]));
+        assert!(!ascii.uses_pixels());
+        assert!(pixel.uses_pixels());
+        assert_eq!(ascii.theme, pixel.theme);
+        assert_eq!(ascii.style, pixel.style);
+        assert_eq!(ascii.algorithm, pixel.algorithm);
+        assert_eq!(pixel.mode, cli::Mode::Standard);
+    }
+
+    #[test]
+    fn export_defaults_and_color_override() {
+        let app =
+            |args: &[&str]| make_app(&cli::Args::parse_from(["bonsai-cli"].iter().chain(args)));
+        assert_eq!(app(&["--export-ansi", "art.ans"]).depth, ColorDepth::True);
+        assert_eq!(
+            app(&["--export-ansi", "art.ans", "--color", "256"]).depth,
+            ColorDepth::C256
+        );
+        assert!(!app(&["--export", "art.txt", "--color", "true"]).uses_pixels());
     }
 }

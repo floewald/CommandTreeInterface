@@ -10,23 +10,11 @@ use crate::tree::{
 };
 use crate::turtle::{bonsai_lsystem, CellKind, Grid, TurtleConfig};
 
-/// Tree silhouette variants, selectable via `--style` or the `v` key.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub enum TreeStyle {
-    #[default]
-    Upright, // 25° — tall, classic
-    Wide,      // 45° — short, broad spreading canopy
-    Cascade,   // 25°, starts downward — trunk leans past the pot
-    Windswept, // 20°, left branches suppressed — swept asymmetrically
-}
+use crate::cli::Style as TreeStyle;
 
 pub struct TreeTheme;
 
 impl Theme for TreeTheme {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
     fn name(&self) -> &str {
         "tree"
     }

@@ -480,8 +480,8 @@ mod tests {
         let trunk = straight_trunk(Vec2::new(0.0, 10.0), Vec2::new(0.0, 0.0), 5);
         assert_eq!(trunk.len(), 6); // root + 5 segments
         assert!(trunk[0].parent.is_none());
-        for i in 1..trunk.len() {
-            assert_eq!(trunk[i].parent, Some(i - 1));
+        for (i, node) in trunk.iter().enumerate().skip(1) {
+            assert_eq!(node.parent, Some(i - 1));
         }
     }
 
