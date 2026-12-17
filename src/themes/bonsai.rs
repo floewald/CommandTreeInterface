@@ -763,23 +763,17 @@ fn render_tree(
 /// of ANY layer. Operates on a snapshot of which positions were occupied
 /// before the sweep, so deletions don't influence each other.
 fn prune_disconnected_leaves(scene: &mut Scene) {
-    // Snapshot of "is occupied" before any removal — so two adjacent isolated
-    // leaves don't accidentally keep each other alive (they wouldn't here,
-    // since we only check non-self neighbours, but explicit snapshot makes
-    // the single-pass semantics obvious and order-independent).
     let h = scene.height;
     let w = scene.width;
-    let occupied: Vec<Vec<bool>> = (0..h)
-        .map(|r| (0..w).map(|c| scene.cells[r][c].is_some()).collect())
+    let occupied: Vec<Vec<bool>> = scene
+        .cells
+        .iter()
+        .map(|row| row.iter().map(Option::is_some).collect())
         .collect();
 
-    for r in 0..h {
-        for c in 0..w {
-            let is_leaf = scene.cells[r][c]
-                .as_ref()
-                .map(|cell| cell.layer == Layer::Leaf)
-                .unwrap_or(false);
-            if !is_leaf {
+    for (r, row) in scene.cells.iter_mut().enumerate() {
+        for (c, slot) in row.iter_mut().enumerate() {
+            if !slot.as_ref().is_some_and(|cell| cell.layer == Layer::Leaf) {
                 continue;
             }
             // Scan the 3×3 neighbourhood (excluding self), bounds-clamped.
@@ -800,7 +794,7 @@ fn prune_disconnected_leaves(scene: &mut Scene) {
                 }
             }
             if !has_neighbour {
-                scene.cells[r][c] = None;
+                *slot = None;
             }
         }
     }

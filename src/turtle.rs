@@ -280,9 +280,10 @@ mod tests {
         let cx = width / 2;
         let start_row = (height as f64 * 0.70).round() as usize;
 
-        for row in start_row..height {
+        assert_eq!(grid.cells.len(), height);
+        for (row, cells) in grid.cells.iter().enumerate().skip(start_row) {
             assert_eq!(
-                grid.cells[row][cx],
+                cells[cx],
                 Some(CellKind::Trunk),
                 "row {row} at cx={cx} should be filled with trunk (start_y_frac=0.70)"
             );

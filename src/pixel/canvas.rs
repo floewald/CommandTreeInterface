@@ -108,8 +108,9 @@ impl Canvas {
                 start = (x1, y1);
             }
             crossings.sort_unstable();
-            for pair in crossings.chunks_exact(2) {
-                self.rect(pair[0], y, pair[1], y, color);
+            let (pairs, _) = crossings.as_chunks::<2>();
+            for &[left, right] in pairs {
+                self.rect(left, y, right, y, color);
             }
         }
     }
