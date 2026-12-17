@@ -2,12 +2,13 @@
 
 use crate::app::App;
 use crate::cli::{Algorithm, Mode, Theme};
+use crate::pixel::Artwork;
 use crate::theme::{Layer, Scene};
 use crate::themes::{BonsaiTheme, TreeTheme};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 
-pub fn scene(app: &App, width: usize, height: usize, mode: &Mode) -> Scene {
+pub fn tree_scene(app: &App, width: usize, height: usize, mode: &Mode) -> Scene {
     let (seed, step, style) = (app.seed, app.growth_step, app.style);
     match app.theme {
         Theme::Tree => TreeTheme.generate_styled(seed, width, height, mode, step, style),
@@ -17,7 +18,7 @@ pub fn scene(app: &App, width: usize, height: usize, mode: &Mode) -> Scene {
                 BonsaiTheme.generate_recursive(seed, width, height, mode, step, style)
             }
         },
-        theme => theme.definition().generate(seed, width, height, mode, step),
+        _ => unreachable!("only bonsai and tree use branch generation"),
     }
 }
 
@@ -26,16 +27,20 @@ pub fn lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>> {
         return Vec::new();
     }
     let mode = app.mode.resolved();
-    if app.uses_pixels() {
-        return crate::pixel::lines(app, width, height, &mode);
-    }
-    let theme = app.theme.definition();
+    let theme = match app.theme.artwork() {
+        Artwork::Classic(theme, _) if !app.uses_pixels() => theme,
+        art => return crate::pixel::lines(app, art, width, height, &mode),
+    };
     let dec = theme.decoration();
     let reserved = dec.pot_lines.len() + dec.ground_colors.len();
     let scene_width = width.min(120);
     let scene_height = height.saturating_sub(reserved).max(6);
-    let scene = scene(app, scene_width, scene_height, &mode);
-    let mut lines = scene_to_lines(&scene, (width - scene_width) / 2, app);
+    let scene = if matches!(app.theme, Theme::Bonsai | Theme::Tree) {
+        tree_scene(app, scene_width, scene_height, &mode)
+    } else {
+        theme.generate(app.seed, scene_width, scene_height, &mode, app.growth_step)
+    };
+    let mut lines = scene_to_lines(&scene, (width - scene_width) / 2, app, theme.leaf_chars());
     lines.extend(pot_lines(width, dec.pot_lines, dec.pot_color));
     let overlay = theme.ground_overlay(app.seed, &mode, width);
     lines.extend(ground_lines(
@@ -44,11 +49,16 @@ pub fn lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>> {
         dec.ground_colors,
         &overlay,
     ));
+    lines.truncate(height);
     lines
 }
 
-fn scene_to_lines(scene: &crate::theme::Scene, h_offset: usize, app: &App) -> Vec<Line<'static>> {
-    let leaf_chars = app.theme.definition().leaf_chars();
+fn scene_to_lines(
+    scene: &crate::theme::Scene,
+    h_offset: usize,
+    app: &App,
+    leaf_chars: &[char],
+) -> Vec<Line<'static>> {
     let mut lines = Vec::with_capacity(scene.height);
 
     for (row, cells) in scene.cells.iter().enumerate() {
@@ -90,13 +100,17 @@ fn pot_lines(
 ) -> Vec<Line<'static>> {
     let pot_max = art.iter().map(|l| l.chars().count()).max().unwrap_or(0);
     let pad = " ".repeat(width.saturating_sub(pot_max) / 2);
+    let crop = pot_max.saturating_sub(width) / 2;
     let style = Style::default().fg(Color::Rgb(color.0, color.1, color.2));
 
     art.iter()
         .map(|line| {
             Line::from(vec![
                 Span::raw(pad.clone()),
-                Span::styled(line.to_string(), style),
+                Span::styled(
+                    line.chars().skip(crop).take(width).collect::<String>(),
+                    style,
+                ),
             ])
         })
         .collect()
@@ -146,13 +160,31 @@ mod tests {
     use crate::{app::MAX_ITER, cli::Style};
 
     #[test]
+    fn small_text_frames_fit_the_viewport_when_switching_themes() {
+        use clap::ValueEnum;
+        for &theme in Theme::value_variants() {
+            let mut app = App::new(42, Mode::Standard, Style::Wide, Algorithm::Sca, theme);
+            app.ascii = true;
+            app.growth_step = MAX_ITER - 1;
+            for (w, h) in [(1, 1), (12, 4), (30, 8)] {
+                let rows = lines(&app, w, h);
+                assert_eq!(rows.len(), h);
+                assert!(rows.iter().all(|l| l.width() <= w), "{theme:?} {w}");
+            }
+        }
+    }
+
+    #[test]
     fn idle_ascii_rustle_preserves_the_disc_snow_and_leaf_veins() {
         for theme in [Theme::Fuji, Theme::Monstera] {
             let mut app = App::new(42, Mode::Standard, Style::Upright, Algorithm::Sca, theme);
             app.ascii = true;
             app.growth_step = MAX_ITER - 1;
             let initial = lines(&app, 80, 24);
-            let leaves = theme.definition().leaf_chars();
+            let Artwork::Classic(classic, _) = theme.artwork() else {
+                unreachable!()
+            };
+            let leaves = classic.leaf_chars();
             for _ in 0..45 {
                 if app.on_tick() && app.is_idle() {
                     let updated = lines(&app, 80, 24);

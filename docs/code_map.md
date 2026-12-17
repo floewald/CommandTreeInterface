@@ -1,166 +1,157 @@
-# code map
+# Code map
 
-Pragmatic developer reference: **where things live, what they do, where to edit when you want to change X**. Read this when you need to fix something fast.
+Start with [`src/pixel/mod.rs`](../src/pixel/mod.rs) to find a scene or
+[`src/render.rs`](../src/render.rs) to trace how a frame reaches the terminal.
+For the visual references, see [Photo references](photo-references.md).
+For tree geometry, see [Bonsai tuning](bonsai_tuning.md). The
+[technical notes](technical.md) cover the original L-system design.
 
-For *why* the design is the way it is, see `technical.md`. For tuning numbers without reading code, see `bonsai_tuning.md`.
+## From CLI to terminal
 
----
+`main.rs` builds an `App` from the CLI arguments. Both the TUI and static output
+call `render::lines` for styled rows. Static output uses the last growth step
+with the clock at tick zero. The TUI reserves three rows for the info panel
+when it is visible and the terminal is at least 36 × 12. Press `s` to
+compare the full-height view with a static render at the same terminal size.
 
-## the rendering pipeline
-
-`main.rs` builds an `App` from the seed and CLI options. Both the TUI and
-static exports call `render::lines` for the same styled rows. Static output
-uses the final growth step with the animation clock at zero.
-
+```text
+App → render::lines → Mode::resolved → Theme::artwork
+    ├─ Pixel art         → pixel::lines → Canvas::lines       → ▀ spans
+    ├─ Landscape ASCII   → pixel::lines → Canvas::ascii_lines → brightness glyphs
+    └─ Classic ASCII     → Scene + Decoration + ground_overlay → character spans
+                                ↓
+                   ui::draw or static_render::render
 ```
-App → render::lines
-      ├─ pixel::lines → Canvas → pairs of RGB rows → ▀ spans
-      └─ ASCII → Scene + Decoration + ground_overlay → character spans
-                         ↓
-              ratatui TUI or static_render::render
-```
 
-Pixel art is the default. Plain exports, disabled colour and `--ascii` select
-the ASCII renderer. Both renderers use `render::scene` for the bonsai and
-L-system tree geometry. Fuji and Monstera have dedicated pixel drawings.
+- **Pixel art** is the default when colour is enabled. Each `▀` cell uses its
+  foreground for the upper pixel and its background for the lower pixel.
+- **ASCII** is selected by `--ascii`, disabled colour or a plain `--export`.
+  The four classic themes have their own character drawings. Landscapes use
+  the same canvas in both modes, mapping the average brightness of each
+  vertical pair of pixels to a character in `Canvas::ascii_lines`.
+- **Colour depth** is applied to the completed TUI buffer or to individual
+  spans during static encoding. A plain export always disables colour.
+  `--export-ansi` defaults to truecolour and honours explicit `--color` values.
 
-## file by file
+## Find a scene
 
-### top level (`src/`)
+The `cli::Theme` enum defines the CLI names, aliases and browsing order.
+Its `artwork()` method in [`src/pixel/mod.rs`](../src/pixel/mod.rs) maps each
+variant to `Artwork::Classic` or `Artwork::Landscape`. `Artwork::info` supplies
+the title and fact or caption for the info panel.
 
-| file | what it owns |
-|------|--------------|
-| `main.rs` | CLI parse, random-when-omitted policy, dispatch to TUI or static path |
-| `cli.rs` | All flags (`Args`), enums (`Mode`, `Theme`, `Style`, `Algorithm`, `ColorMode`) |
-| `app.rs` | TUI state: seed, mode, style, algorithm, growth_step, animation phase. Key cycle methods (`cycle_mode`, `cycle_style`, `cycle_algorithm`, `regenerate`). |
-| `tui.rs` | Ratatui event loop. Maps keys (`p t r m v a g s ?`) to `App` methods. |
-| `ui.rs` | Ratatui layout, info panel, help overlay and colour depth. |
-| `render.rs` | Renderer choice, style and algorithm dispatch, ASCII scene rows and decorations. |
-| `static_render.rs` | Encodes styled rows as ANSI or plain text for stdout and exports. |
-| `theme.rs` | `Theme` trait, `Scene`, `SceneCell`, `Layer` enum, `Decoration` struct, `GroundCell` type alias. |
-| `color.rs` | Palettes, ANSI escape helpers (`ansi_fg`, `ansi_reset`), color depth detection. |
-| `moon.rs` | Algorithmic moon-phase calculation for the info panel. |
-| `tree.rs` | **Legacy** L-system bonsai (pre-Theme-system). Kept for tests + `palette_for_mode`. Static path no longer routes through this. |
-| `lsystem.rs` | Generic stochastic L-system implementation (used by `--theme tree` only). |
-| `turtle.rs` | Turtle interpreter for L-system output (used by `--theme tree` only). |
-| `sca.rs` | Space Colonization Algorithm + Catmull-Rom + curved trunk helpers. Used by SCA bonsai. |
+### Landscapes
 
-### pixel art (`src/pixel/`)
+Each file lives in `src/pixel/` and exports a `draw` function. Sakura uses the
+landscape pipeline even though it depicts a bonsai.
 
-| file | what it owns |
-|------|--------------|
-| `mod.rs` | RGB canvas with clipped drawing and half-block encoding. Canvas height is twice the terminal row count. |
-| `fuji.rs` | Sky, mountain, torii, layered hills and animated lake reflections. |
-| `plants.rs` | Night sky, sill, pots, shaded tree canopies and seasonal particles. |
-| `monstera.rs` | Arched stems and split leaves, growing from the pot rim. |
+| CLI theme | File | Scene |
+|---|---|---|
+| `last-tram` | `tram.rs` | Approaching tram and foreshortened tracks on the coast |
+| `rainy-cafe` | `cafe.rs` | Coffee and steam beside a rainy window |
+| `summer-meadows` | `meadows.rs` | Flower field and farmhouse |
+| `lantern-alley` | `alley.rs` | Hanging lanterns, a walker, a pixel-lettered sushi sign and a sleeping cat |
+| `seaside-cottage` | `seaside.rs` | Cliffside cottage and washing line |
+| `enchanted-forest` | `forest.rs` | Mossy cascades, glowing mushrooms and fireflies |
+| `winter-cabin` | `cabin.rs` | A stone fireplace and a snowy view through a peaked window |
+| `rooftop-stargazing` | `rooftop.rs` | Telescope over a hillside town |
+| `forgotten-shrine` | `shrine.rs` | Lantern-lined steps and a brook |
+| `sky-islands` | `islands.rs` | Windmill, waterfalls and an airship |
+| `sakura` | `sakura.rs` | Flowering bonsai in a shallow water tray |
 
-### themes (`src/themes/`)
+### Classic themes
 
-| file | what it owns |
-|------|--------------|
-| `mod.rs` | `ThemeRegistry`, re-exports of `*Theme` structs. |
-| `bonsai.rs` | The big one. SCA bonsai (`generate_styled`), recursive bonsai (`generate_recursive`), all the rendering helpers (`draw_smooth_segment`, `draw_bresenham_recursive`, `spawn_leaf_cluster`, `draw_cascade_arm`), `StyleConfig` and `RecursiveCfg` per-style tuning. |
-| `tree.rs` | `TreeTheme` (the original L-system bonsai, renamed). Uses turtle + lsystem. The four styles (`Upright/Wide/Cascade/Windswept`) configure step_len + angle_deg. |
-| `monstera.rs` | Stalk + frontal-view leaves with sinus cuts, fenestrations, aerial roots, curved stem, leaf veins. No L-system, no SCA — its own custom renderer. |
-| `fuji.rs` | Mt Fuji landscape. Concave mountain silhouette (taper exponent < 1), snow cap, sun/moon disc, vermillion torii foreground. |
+| CLI theme | Pixel drawing in `src/pixel/` | Character art and facts in `src/themes/` |
+|---|---|---|
+| `bonsai` | `plants.rs` shades the branch and leaf layers | `bonsai.rs` generates SCA and recursive trees |
+| `tree` | `hillside.rs` draws a seeded oak with tapered limbs and sunlit foliage | `tree.rs` sets turtle parameters and scatters leaves |
+| `monstera` | `monstera.rs` draws window light, a planter and leaves | `monstera.rs` draws veins, roots and the curved stem |
+| `fuji` | `fuji.rs` draws the mountain, torii and lake reflections | `fuji.rs` draws the mountain, torii and sun or moon |
 
----
+`render::tree_scene` supplies bonsai geometry in both renderers and the
+ASCII tree geometry. The pixel oak projects each branch joint onto the canvas
+before drawing the connecting limb, which keeps branches continuous on wide
+screens. `pixel/plants.rs` also draws the night sky, wooden sill and pot for bonsai.
+For ASCII, `theme.rs` defines the `Theme` trait, `Scene`, `SceneCell`, `Layer`,
+`Decoration` and `GroundCell`. `themes/mod.rs` re-exports the four classic
+theme structs and tests the CLI names and info panels.
 
-## "I want to change X" — where to edit
+## Add a landscape
 
-### add a new theme
-1. New file: `src/themes/yourtheme.rs` with a `pub struct YourTheme;` impl-ing `Theme`.
-2. Register in `src/themes/mod.rs`: add `pub mod yourtheme;` and `pub use yourtheme::YourTheme;`, then `r.register(Box::new(YourTheme))` inside `ThemeRegistry::default`.
-3. Add variant to `cli::Theme` enum in `src/cli.rs`.
-4. Map the variant in `cli::Theme::definition` in `src/themes/mod.rs` and update `App::cycle_theme`. Random selection uses the CLI variants.
-5. Route the pixel scene in `src/pixel/mod.rs`. For a tree theme, reuse the pot and night sky in `plants.rs`.
+1. Add a variant to `Theme` in `src/cli.rs`. Clap derives its kebab-case name.
+   Use `#[value(alias = "…")]` for short forms. Random selection and
+   `App::cycle_theme` both read `Theme::value_variants()`.
+2. Create `src/pixel/your_scene.rs` with
+   `pub(super) fn draw(c: &mut Canvas, seed: u64, mode: &Mode, tick: u64)`.
+   Import `Canvas` from `super` and `Mode` from `crate::cli`. Use the seed
+   for stable scenery and the tick for motion. Tick zero is the export frame.
+3. Declare `mod your_scene;` in `src/pixel/mod.rs` and add a match arm in
+   `Theme::artwork` returning `Landscape("TITLE", "Caption", your_scene::draw)`.
+4. Check the scene with `cargo test pixel::` and preview both renderers with
+   the same seed. Add the theme to the README and the table above.
 
-### tweak a bonsai style (silhouette, angles, density)
-- SCA path: `src/themes/bonsai.rs` → `StyleConfig::for_style` (~line 158). All numbers per style live in one place.
-- Recursive path: `src/themes/bonsai.rs` → `RecursiveCfg::for_style` (~line 240).
+[`src/pixel/canvas.rs`](../src/pixel/canvas.rs) provides clipped `set`, `get`,
+`line`, `rect`, `oval`, `polygon`, `glow`, `gradient` and RGB mixing. Coordinates start at the upper
+left. Shape endpoints are inclusive. `pixel::lines` gives all scenes except the procedural bonsai a working
+canvas at least 64 × 36 pixels, limits the aspect ratio, applies the opening
+fade to landscapes and calls `Canvas::fit` for nearest-neighbour scaling to the terminal.
+The final canvas has two pixel rows per terminal row.
 
-### the canopy looks wrong (too sparse, too dense, wrong shape)
-- `attractor_clouds` in `StyleConfig::for_style` controls SCA canopy shape (ellipse position, radii, point count).
-- `leaves_per_tip`, `leaf_radius`, `leaf_droop` control per-tip clusters.
-- For recursive: `leaves_per_tip` is multiplied by the per-call `scale` parameter to `spawn_leaf_cluster_scaled`. Currently `0.85` at terminal tips.
+## Controls, timing and output
 
-### a branch character looks wrong
-- SCA branches: `draw_smooth_segment` + `direction_char` (the 8-sector slope picker).
-- Recursive branches: `draw_bresenham_recursive` + `direction_char_recursive` (uses `_` instead of `-` for horizontals).
-- Softener chars (`~ ; : =`) are in `SOFTENER_CHARS` near the top of `bonsai.rs`.
+| File in `src/` | Where to edit |
+|---|---|
+| `cli.rs` | Arguments, valid values, aliases and seasonal month mapping |
+| `main.rs` | `make_app` selects defaults, seed and export depth. `main` handles file writes and stdout. |
+| `app.rs` | Animation state, growth steps, regeneration, theme and setting changes, `uses_pixels` |
+| `tui.rs` | Terminal setup, key bindings, resize events and the 100 ms tick |
+| `ui.rs` | Layout, info panel and `draw_help_overlay`, including flags for recreating the scene |
+| `render.rs` | Renderer selection, tree dispatch, classic ASCII layout and idle leaf movement |
+| `static_render.rs` | ANSI colour changes and plain-text encoding |
+| `color.rs` | Automatic colour detection, 16- and 256-colour mapping, tree palettes |
+| `moon.rs` | Moon phase in the info panel |
+| `tree.rs` | Date helpers, palette selection and leaf scatter. The older `render` function remains for regression tests. |
 
-### the trunk doesn't curve / curves wrong
-- `cfg.trunk_curve` per style in `StyleConfig::for_style`.
-- The curve math is in `src/sca.rs` → `curved_trunk`.
+`make_app` randomises theme, style and algorithm together only when all three
+flags are absent. Mode defaults to `standard`. Use an explicit theme and seed
+to keep a preview stable when adding or reordering variants.
 
-### leaves are floating / not on the ground (autumn)
-- For ASCII, check `BonsaiTheme::ground_overlay` in `src/themes/bonsai.rs` and `render::ground_lines`.
-- For pixels, check the last pass of `paint_plant` in `src/pixel/plants.rs`.
+`App::on_tick` advances the opening every five ticks. Bonsai, tree and
+Monstera request a redraw at that interval. Fuji and landscapes request one
+every tick. `t` or `→` moves forward and `T` or `←` moves back. Changing
+themes preserves the seed and settings and restarts the opening.
 
-### static mode / export doesn't honour `--style` or `--algorithm`
-- Check `render::scene` for the shared dispatch and `main::make_app` for the initial settings.
+## Bonsai tuning
 
-### add a CLI flag
-- `src/cli.rs` — add a field to `Args`.
-- `src/main.rs` — read it from `args`, pass it down through `tui::run` or `static_render::render`.
-- If it needs to be live-toggleable: add it to `App` in `src/app.rs`, give it a `cycle_*` method, bind a key in `src/tui.rs::event_loop`, surface it in `src/ui.rs::draw_help_overlay`.
+Both algorithms live in `src/themes/bonsai.rs` and share the curved trunk
+from `src/sca.rs`. The ASCII version of `tree` uses `src/lsystem.rs` and
+`src/turtle.rs`.
 
-### change which mode/algorithm gets randomised when no args provided
-- `src/main.rs` near the top. Currently: Mode always defaults to `Standard`; theme/style/algorithm randomise *only* when all three are unset.
+| Change | `--algorithm sca` | `--algorithm recursive` |
+|---|---|---|
+| Silhouette | `StyleConfig::for_style` and its attractor clouds | `RecursiveCfg::for_style` sets depth, angle, scale and drift |
+| Branches | `draw_smooth_segment` draws Catmull-Rom curves | `draw_bresenham_recursive` draws straight segments |
+| ASCII glyphs | `direction_char` uses `-` for horizontal branches | `direction_char_recursive` uses `_` |
+| Foliage | `spawn_leaf_cluster` | `spawn_leaf_cluster_scaled` with scale 0.85 at terminal tips |
+| Cascade | Attractor cloud placement | `draw_cascade_arm` traces a Bézier curve |
 
-### TUI key binding
-- `src/tui.rs::event_loop` match arm.
-- Update `src/ui.rs::draw_help_overlay` so the help popup lists it.
+For trunk curvature, start with `trunk_curve`. For leaf density and shape,
+check `leaves_per_tip`, `leaf_radius` and `leaf_droop`. For autumn leaves on
+the ground, follow `BonsaiTheme::ground_overlay` into `render::ground_lines`
+in ASCII mode or inspect `paint_plant` in `src/pixel/plants.rs` for pixels.
 
-### the help overlay
-- `src/ui.rs::draw_help_overlay`. Edit the `controls` array.
-
----
-
-## the two bonsai algorithms
-
-| | `--algorithm sca` (default) | `--algorithm recursive` |
-|--|----------------------------|--------------------------|
-| Approach | Bottom-up: branches grow toward attractor clouds | Top-down: recursive binary-ish tree from trunk top |
-| Branch geometry | Catmull-Rom curves through SCA nodes | Bresenham straight segments |
-| Branch chars | `direction_char` (`-` for horizontal) | `direction_char_recursive` (`_` for horizontal — lighter) |
-| Per-tip leaves | full `spawn_leaf_cluster` | `spawn_leaf_cluster_scaled(0.85)` — smaller |
-| Style tuning | `StyleConfig` (attractor clouds) | `RecursiveCfg` (`num_layers`, `branch_angle`, `length_scale`, `theta_drift`) |
-| Cascade arm | falls out of cascade attractor cluster | hand-drawn Bezier via `draw_cascade_arm` |
-| Trunk | Catmull-Rom over `curved_trunk` output | Same (shared codepath) |
-
-ASCII mode uses `Theme::decoration` for the pot and ground and `ground_overlay` for autumn leaves. Pixel mode shades the same branch and leaf layers in `pixel::plants`.
-
----
-
-## tests — where to look when something breaks
+## Reproduce and verify
 
 ```bash
-cargo test                          # all tests
-cargo test pixel::                  # pixel art and half-block encoding
-cargo test themes::bonsai     # just bonsai tests
-cargo test trunk_connects           # the "pipe test"
-cargo test recursive_crown          # the bounds test
-```
+cargo run -- --theme sky-islands --seed 42
+cargo run -- --theme sky-islands --seed 42 --static-mode --color true
+cargo run -- --theme sky-islands --seed 42 --static-mode --ascii --color none
 
-Notable invariants captured by tests:
-- `trunk_connects_to_scene_bottom_for_all_styles` — bonsai trunk reaches the bottom row (no gap to the pot)
-- `recursive_crown_stays_within_scene` — recursive canopy doesn't grow past row 0
-- `recursive_styles_produce_different_scenes` — Upright/Wide/Cascade output differs
-- `render_respects_bonsai_style` / `_algorithm` — static mode honours the flags
-- `autumn_ground_overlay_has_cells` — autumn produces fallen leaves on ground rows
-
-If you change rendering and these fail, the user-facing fix usually went wrong.
-
----
-
-## the bare minimum to reproduce locally
-
-```bash
-cargo build --release            # ~15s first time, <1s incremental
-cargo run -- --static-mode       # one frame to stdout
-cargo run -- --theme bonsai      # TUI
-cargo test                       # all tests
-cargo clippy --all-targets -- -D warnings      # must pass for CI
-cargo fmt --check                # must pass for CI
+cargo test pixel::          # canvas encoding, growth, seeds and viewport sizes
+cargo test static_render::  # plain and ANSI output
+cargo test themes::bonsai   # branch geometry and ground overlays
+cargo test                  # full suite
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo build --release
 ```

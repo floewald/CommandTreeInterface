@@ -1,9 +1,11 @@
 # terminal-cafe
 
-Animated pixel art for your terminal. Grow a bonsai, watch the light ripple
-across the lake below Mount Fuji, or put a Monstera on the windowsill.
+Fifteen animated pixel art scenes for your terminal. Watch petals drift into
+a bonsai tray, wait out the rain at a café, or warm up by a cabin fire.
 
-![Four terminal renders showing a flowering bonsai, Mount Fuji at sunset, a Monstera and an autumn tree](docs/pixel-preview.png)
+![Fifteen terminal renders, starting with a flowering bonsai, a snowy cabin with an open fire and Mount Fuji](docs/pixel-preview.png)
+
+[Browse the photo references](docs/photo-references.md) · [Watch Sakura and Winter Cabin in motion](docs/sakura-cabin.gif)
 
 ## Quick start
 
@@ -11,17 +13,19 @@ Run from the repository with Rust stable installed.
 
 ```bash
 cargo run --release
+cargo run --release -- --theme sakura --seed 42
+cargo run --release -- --theme winter-cabin --seed 42
 ```
 
-Press **t** for the next theme, **m** for another palette, **s** for a full
+Press **←** or **→** to browse, **m** for another palette, **s** for a full
 view, **?** for the controls and current seed, and **q** to quit.
 
-To install the current binary locally, run `cargo install --path .`. The
-four scenes in the preview use these settings, in reading order.
+To install the current binary locally, run `cargo install --path .`.
+The first four rows of the gallery use `--seed 42` and the default palette.
+The bottom row uses these settings.
 
 ```bash
 bonsai-cli --theme bonsai --style wide --mode blossom --seed 42
-bonsai-cli --theme fuji --seed 42
 bonsai-cli --theme monstera --seed 11
 bonsai-cli --theme tree --mode autumn --seed 43
 ```
@@ -32,31 +36,39 @@ Pixel art uses the foreground and background of the Unicode upper half-block
 80 × 48 canvas with the info panel hidden. Use a monospace font with
 continuous block characters and a terminal with truecolour for the best result.
 
-Press **p** or start with `--ascii` for the original character art. Switching
-keeps the seed and settings. Each renderer composes the scene differently
-to suit its grid.
+Press **p** or start with `--ascii` for character art. Bonsai, Tree, Fuji
+and Monstera have their original text drawings. The other scenes map
+brightness to characters. Switching keeps the seed and settings.
 
 ---
 
 ## Themes
 
-Select with `--theme <name>`. All themes support `--seed`, `--mode`, and the
-interactive controls below.
+Use `--theme <name>` to open a scene. This table follows the gallery from
+left to right. Every scene supports `--seed` and `--mode`.
 
-| Theme | Description | Status |
-|-------|-------------|--------|
-| `bonsai` | Procedural bonsai tree, two algorithms (`sca` and `recursive`) | **Available** |
-| `tree` | Stochastic L-system tree with seasonal foliage | **Available** |
-| `monstera` | Tropical houseplant with broad, split leaves | **Available** |
-| `fuji` | Mount Fuji, a vermilion torii gate and rippling reflections | **Available** |
-| `bubble-tea` | Tall glass, straw, floating tapioca pearls | Planned |
-| `gingerbread` | Gingerbread house | Planned |
-| `coffee` | Ceramic mug with rising steam animation | Planned |
-| `cake` | Birthday cake, candle flame blows in the breeze | Planned |
+| Theme | Scene |
+|-------|-------|
+| `sakura` | Pink blossoms, a winding trunk, mossy rocks and a shallow blue tray |
+| `winter-cabin` | A stone fireplace, a blanket on the chair and snowy pines beyond a peaked window |
+| `fuji` | Mount Fuji, a vermilion torii gate and rippling reflections |
+| `rainy-cafe` | A steaming cup beside rain-streaked glass and distant streetlights |
+| `summer-meadows` | Butterflies above the wildflowers on a path to a farmhouse |
+| `lantern-alley` | A red umbrella, swaying paper lanterns and a cat asleep outside a sushi shop |
+| `seaside-cottage` | Gulls over turquoise water and laundry drying on a clifftop |
+| `enchanted-forest` | A mossy cascade with fireflies and glowing mushrooms |
+| `rooftop-stargazing` | A telescope, a hillside town and the arch of the Milky Way |
+| `last-tram` | A green and cream tram approaching a seaside platform at sunset |
+| `forgotten-shrine` | Petals drifting over stone steps beside a stream |
+| `sky-islands` | A windmill, waterfalls and an airship above the clouds |
+| `bonsai` | Procedural bonsai with four silhouettes and two growth algorithms |
+| `monstera` | Split leaves catching the sunlight beside a window |
+| `tree` | A spreading oak on a Tuscan hillside at sunset |
 
 With `--theme`, `--style` and `--algorithm` all omitted, the seed picks a
 combination. Specifying any one of these flags sets the others to their
 defaults (`bonsai`, `upright`, `sca`). The palette defaults to `standard`.
+Include the theme with the seed to keep the same scene as the collection grows.
 
 ---
 
@@ -69,10 +81,10 @@ defaults (`bonsai`, `upright`, `sca`). The palette defaults to `standard`.
 | `--style <STYLE>` | random when all three omitted, else `upright` | Tree silhouette (bonsai / tree only) |
 | `--algorithm <ALGO>` | random when all three omitted, else `sca` | Choose `sca` or `recursive` for bonsai growth |
 | `--seed <u64>` | current time | Reproduce a scene at the same size and settings |
-| `--ascii` | off | Use the original character art instead of pixel art |
+| `--ascii` | off | Show character art |
 | `--static-mode` | off | Print one frame to stdout, no TUI, no animation |
 | `--color <DEPTH>` | `auto` | Colour depth override — see [Colour depth](#colour-depth) |
-| `--export <FILE>` | — | Write the original plain-text art to a file and exit |
+| `--export <FILE>` | — | Write plain-text art to a file and exit |
 | `--export-ansi <FILE>` | — | Save the selected renderer’s coloured output and exit |
 | `--help` | — | Print help |
 | `--version` | — | Print version |
@@ -130,13 +142,14 @@ Press `?` inside the app to show the overlay.
 
 | Key | Action |
 |-----|--------|
-| `t` | Next theme, keeping the seed and palette |
+| `→` / `t` | Next theme, keeping the seed and palette |
+| `←` / `T` | Previous theme, keeping the seed and palette |
 | `p` | Switch between pixel art and ASCII |
-| `r` | New scene — picks a fresh random seed and replays growth |
+| `r` | Pick a fresh seed for the current theme and replay the opening |
 | `m` | Cycle colour mode (Standard → Blossom → Autumn → Winter → Season) |
 | `v` | Cycle tree style (bonsai/tree — Upright → Wide → Cascade → Windswept) |
 | `a` | Cycle bonsai algorithm (SCA → Recursive) |
-| `g` | Replay the growth animation from the beginning |
+| `g` | Replay growth or the opening fade |
 | `s` | Toggle the info panel |
 | `?` | Show controls and the flags to recreate the scene |
 | `q` / `Esc` / `Ctrl+C` | Quit |

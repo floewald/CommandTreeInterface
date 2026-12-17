@@ -1,3 +1,4 @@
+use clap::ValueEnum;
 use ratatui::{
     layout::{Alignment, Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
@@ -21,7 +22,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         area,
     );
 
-    let info_height: u16 = if app.show_info && area.height >= 8 {
+    let info_height: u16 = if app.show_info && area.height >= 12 && area.width >= 36 {
         3
     } else {
         0
@@ -44,7 +45,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     );
 
     if info_height > 0 {
-        frame.render_widget(build_info_panel(app), chunks[1]);
+        frame.render_widget(build_info_panel(app, area.width), chunks[1]);
     }
 
     if app.show_help {
@@ -60,44 +61,38 @@ pub fn draw(frame: &mut Frame, app: &App) {
     }
 }
 
-fn build_info_panel<'a>(app: &App) -> Paragraph<'a> {
+fn build_info_panel(app: &App, width: u16) -> Paragraph<'static> {
     let (day, month) = day_and_month_today();
-    let fact = app.theme.definition().info_fact();
+    let (title, fact) = app.theme.artwork().info();
     let moon = crate::moon::current();
 
-    let left_title = format!(
-        " {:02}/{:02} {} ",
-        day,
-        month,
-        app.theme.definition().info_title()
-    );
-    let right_title = format!(" {} {} ", moon.symbol, moon.name);
+    let left_title = Line::raw(format!(" {day:02}/{month:02} {title} "));
+    let right_title = Line::raw(format!(" {} {} ", moon.symbol, moon.name));
     let hints = if app.depth == ColorDepth::Off {
-        " t theme · ? help "
+        " ←/→ theme · ? help "
     } else if app.uses_pixels() {
-        " t theme · p ASCII · ? help "
+        " ←/→ theme · p ASCII · ? help "
     } else {
-        " t theme · p pixels · ? help "
+        " ←/→ theme · p pixels · ? help "
     };
 
     let border_style = Style::default().fg(BORDER);
     let title_style = Style::default().fg(ACCENT);
     let moon_style = Style::default().fg(Color::Rgb(180, 200, 220));
 
+    let mut block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(border_style)
+        .title_bottom(Line::from(Span::styled(hints, moon_style)).alignment(Alignment::Right));
+    if left_title.width() + right_title.width() + 4 <= usize::from(width) {
+        block = block.title_top(right_title.style(moon_style).alignment(Alignment::Right));
+    }
+    block = block.title_top(left_title.style(title_style).alignment(Alignment::Left));
     Paragraph::new(Text::from(Line::from(Span::styled(
         fact,
         Style::default().fg(Color::Rgb(200, 200, 200)),
     ))))
-    .block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(border_style)
-            .title_bottom(Line::from(Span::styled(hints, moon_style)).alignment(Alignment::Right))
-            .title_top(Line::from(Span::styled(left_title, title_style)).alignment(Alignment::Left))
-            .title_top(
-                Line::from(Span::styled(right_title, moon_style)).alignment(Alignment::Right),
-            ),
-    )
+    .block(block)
 }
 
 fn draw_help_overlay(frame: &mut Frame, area: Rect, app: &App) {
@@ -108,12 +103,12 @@ fn draw_help_overlay(frame: &mut Frame, area: Rect, app: &App) {
     };
     let controls = [
         ("p", pixel_help),
-        ("t", "next theme"),
+        ("t", "next theme  (←/→ to browse)"),
         ("r", "new seed"),
         ("m", "cycle colour mode"),
         ("v", "cycle style  (bonsai / tree)"),
         ("a", "cycle algorithm  (sca / recursive)"),
-        ("g", "replay growth animation"),
+        ("g", "replay scene opening"),
         ("s", "toggle info panel"),
         ("?", "toggle this help"),
         ("q", "quit"),
@@ -144,13 +139,13 @@ fn draw_help_overlay(frame: &mut Frame, area: Rect, app: &App) {
     text.push(Line::raw(""));
     let renderer = if app.uses_pixels() { "" } else { " --ascii" };
     text.push(Line::raw(format!("  --seed {}{renderer}", app.seed)));
+    let choice = app.theme.to_possible_value().unwrap();
+    let name = match app.theme.artwork() {
+        crate::pixel::Artwork::Classic(theme, _) => theme.name(),
+        crate::pixel::Artwork::Landscape(..) => choice.get_name(),
+    };
     text.push(Line::raw(
-        format!(
-            "  --theme {} --mode {:?}",
-            app.theme.definition().name(),
-            app.mode
-        )
-        .to_ascii_lowercase(),
+        format!("  --theme {name} --mode {:?}", app.mode).to_ascii_lowercase(),
     ));
     if is_tree {
         let mut flags = format!("  --style {:?}", app.style);
@@ -173,4 +168,40 @@ fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {
     let x = area.x + area.width.saturating_sub(width) / 2;
     let y = area.y + area.height.saturating_sub(height) / 2;
     Rect::new(x, y, width.min(area.width), height.min(area.height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::{Algorithm, Mode, Style, Theme};
+    use ratatui::{backend::TestBackend, Terminal};
+
+    #[test]
+    fn help_shows_reproducible_flags_over_every_scene() {
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        for &theme in Theme::value_variants() {
+            let mut app = App::new(42, Mode::Standard, Style::Upright, Algorithm::Sca, theme);
+            for depth in [ColorDepth::True, ColorDepth::Off] {
+                app.depth = depth;
+                app.show_help = false;
+                terminal.draw(|frame| draw(frame, &app)).unwrap();
+                app.show_help = true;
+                terminal.draw(|frame| draw(frame, &app)).unwrap();
+                let screen: String = terminal
+                    .backend()
+                    .buffer()
+                    .content
+                    .iter()
+                    .map(|cell| cell.symbol())
+                    .collect();
+                let option = theme.to_possible_value().unwrap();
+                assert!(
+                    screen.contains(&format!("--theme {} --mode standard", option.get_name())),
+                    "{theme:?}"
+                );
+                assert!(screen.contains("--seed 42"));
+                assert_eq!(screen.contains("--ascii"), depth == ColorDepth::Off);
+            }
+        }
+    }
 }

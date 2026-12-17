@@ -2,7 +2,7 @@
 //! but shade the silhouette on a square grid instead of painting glyphs.
 use super::{Canvas, Rgb};
 use crate::app::App;
-use crate::cli::{Mode, Theme};
+use crate::cli::Mode;
 use crate::theme::{Layer, Scene};
 use rand::{rngs::StdRng, RngExt, SeedableRng};
 
@@ -10,34 +10,21 @@ const INK: Rgb = (25, 21, 43);
 
 pub(super) fn draw(canvas: &mut Canvas, app: &App, mode: &Mode) {
     let (w, h) = (canvas.width as i32, canvas.height as i32);
-    let tropical = app.theme == Theme::Monstera;
     let base = h - (h / 14).max(2);
-    let pot_h = (h / if tropical { 5 } else { 7 }).clamp(4, 13);
+    let pot_h = (h / 7).clamp(4, 13);
     let rim = base - pot_h;
     let mut rng = StdRng::seed_from_u64(app.seed);
     backdrop(canvas, base, app.tick, &mut rng);
-    let half = (h / if tropical { 5 } else { 3 }).clamp(5, w.max(24) / 4);
-    pot(canvas, base, rim, half, tropical, &mut rng);
+    let half = (h / 3).clamp(5, w.max(24) / 4);
+    pot(canvas, base, rim, half, &mut rng);
 
     if w < 6 || rim < 6 {
         return;
     }
-    if tropical {
-        super::monstera::draw(canvas, rim, app.seed, mode, app.growth_step);
-    } else {
-        let margin = (rim / 12).max(2);
-        let width = canvas.width.min(120);
-        // The L-system takes shorter steps and uses only about two thirds
-        // of the vertical grid. Give its branches room to spread.
-        let height = (rim - margin) as usize;
-        let height = if app.theme == Theme::Tree {
-            height * 4 / 3
-        } else {
-            height
-        };
-        let scene = crate::render::scene(app, width, height, mode);
-        paint_plant(canvas, &scene, rim, mode, app.tick, &mut rng);
-    }
+    let margin = (rim / 12).max(2);
+    let scene =
+        crate::render::tree_scene(app, canvas.width.min(120), (rim - margin) as usize, mode);
+    paint_plant(canvas, &scene, rim, mode, app.tick, &mut rng);
 }
 
 fn backdrop(canvas: &mut Canvas, base: i32, tick: u64, rng: &mut StdRng) {
@@ -109,13 +96,9 @@ fn backdrop(canvas: &mut Canvas, base: i32, tick: u64, rng: &mut StdRng) {
     }
 }
 
-fn pot(canvas: &mut Canvas, base: i32, rim: i32, half: i32, tropical: bool, rng: &mut StdRng) {
+fn pot(canvas: &mut Canvas, base: i32, rim: i32, half: i32, rng: &mut StdRng) {
     let cx = canvas.width as i32 / 2;
-    let glaze = if tropical {
-        [(87, 42, 59), (170, 72, 60), (220, 108, 72), (255, 180, 110)]
-    } else {
-        [(25, 44, 66), (37, 79, 98), (55, 121, 138), (135, 205, 190)]
-    };
+    let glaze = [(25, 44, 66), (37, 79, 98), (55, 121, 138), (135, 205, 190)];
     for x in -half - 3..=half + 1 {
         canvas.set(cx + x, base, INK);
     }

@@ -88,6 +88,23 @@ mod tests {
     }
 
     #[test]
+    fn every_landscape_has_distinct_plain_text_art() {
+        use clap::ValueEnum;
+        let mut app = bonsai();
+        let mut seen = std::collections::HashSet::new();
+        for &theme in Theme::value_variants() {
+            if matches!(theme.artwork(), crate::pixel::Artwork::Landscape(..)) {
+                app.theme = theme;
+                let text = render(&app, 80, 24);
+                assert!(text.is_ascii() && !text.contains('\x1b') && !text.trim().is_empty());
+                assert_eq!(text.lines().count(), 24);
+                assert!(text.lines().all(|l| l.len() == 80));
+                assert!(seen.insert(text), "{theme:?}");
+            }
+        }
+    }
+
+    #[test]
     fn pixel_output_honours_color_depth_and_resets_each_row() {
         let mut app = bonsai();
         app.depth = ColorDepth::True;

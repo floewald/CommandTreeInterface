@@ -17,7 +17,7 @@ pub struct Args {
     #[arg(long, help = "Render static final state, no animation")]
     pub static_mode: bool,
 
-    /// Use the original ASCII renderer (toggle with p).
+    /// Show character art (toggle with p).
     #[arg(long)]
     pub ascii: bool,
 
@@ -105,6 +105,28 @@ pub enum Theme {
     Fuji,
     Monstera,
     Tree,
+    #[value(alias = "tram", alias = "the-last-tram")]
+    LastTram,
+    #[value(alias = "cafe")]
+    RainyCafe,
+    #[value(alias = "meadows")]
+    SummerMeadows,
+    #[value(alias = "alley")]
+    LanternAlley,
+    #[value(alias = "seaside")]
+    SeasideCottage,
+    #[value(alias = "forest")]
+    EnchantedForest,
+    #[value(alias = "cabin")]
+    WinterCabin,
+    #[value(alias = "rooftop")]
+    RooftopStargazing,
+    #[value(alias = "shrine", alias = "the-forgotten-shrine")]
+    ForgottenShrine,
+    #[value(alias = "islands", alias = "islands-above-the-clouds")]
+    SkyIslands,
+    #[value(alias = "cherry-bonsai")]
+    Sakura,
 }
 
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq)]

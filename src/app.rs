@@ -1,3 +1,4 @@
+use clap::ValueEnum;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::cli::{Algorithm, Mode, Style, Theme};
@@ -45,7 +46,7 @@ impl App {
         }
     }
 
-    /// Only the lake ripples need a fresh frame every tick.
+    /// The original potted plants use a slower animation cadence.
     pub fn on_tick(&mut self) -> bool {
         self.tick = self.tick.wrapping_add(1);
         let advance = self.tick.is_multiple_of(GROWTH_TICKS_PER_STEP);
@@ -56,7 +57,7 @@ impl App {
                 self.phase = AnimPhase::Idle;
             }
         }
-        advance || (self.uses_pixels() && self.theme == Theme::Fuji)
+        advance || !matches!(self.theme, Theme::Bonsai | Theme::Tree | Theme::Monstera)
     }
 
     pub fn regenerate(&mut self) {
@@ -68,13 +69,11 @@ impl App {
         self.replay_growth();
     }
 
-    pub fn cycle_theme(&mut self) {
-        self.theme = match self.theme {
-            Theme::Bonsai => Theme::Fuji,
-            Theme::Fuji => Theme::Monstera,
-            Theme::Monstera => Theme::Tree,
-            Theme::Tree => Theme::Bonsai,
-        };
+    pub fn cycle_theme(&mut self, backwards: bool) {
+        let themes = Theme::value_variants();
+        let index = themes.iter().position(|&t| t == self.theme).unwrap();
+        let offset = if backwards { themes.len() - 1 } else { 1 };
+        self.theme = themes[(index + offset) % themes.len()];
         self.replay_growth();
     }
 
@@ -223,11 +222,12 @@ mod tests {
         app.cycle_style();
         app.cycle_algorithm();
         app.cycle_mode();
-        for next in [Theme::Fuji, Theme::Monstera, Theme::Tree, Theme::Bonsai] {
+        let themes = Theme::value_variants();
+        for &next in themes.iter().cycle().skip(1).take(themes.len()) {
             for _ in 0..30 {
                 app.on_tick();
             }
-            app.cycle_theme();
+            app.cycle_theme(false);
             assert_eq!(app.theme, next);
             assert!(app.uses_pixels());
             assert_eq!(app.seed, 42);
@@ -236,6 +236,10 @@ mod tests {
             assert_eq!(app.algorithm, Algorithm::Recursive);
             assert_eq!(app.growth_step, 0);
             assert_eq!(app.tick, 0);
+        }
+        for &previous in themes.iter().rev() {
+            app.cycle_theme(true);
+            assert_eq!(app.theme, previous);
         }
     }
 
